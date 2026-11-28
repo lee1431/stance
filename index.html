@@ -155,6 +155,14 @@
       main > .section{margin-bottom:14px;padding:24px 16px;border-radius:11px}
       main > .section .section-head{padding-bottom:16px;margin-bottom:16px}
     }
+
+    /* Catalog folding: show four cards before offering the remaining items. */
+    .catalog .project[hidden],.catalog-toggle[hidden]{display:none!important}
+    .catalog-toggle{display:flex;align-items:center;justify-content:center;gap:9px;width:100%;margin:18px 0 0;min-height:46px;padding:10px 16px;border:1px solid #505050;border-radius:8px;background:#191919;color:var(--text);font-size:14px;font-weight:650;cursor:pointer}
+    .catalog-toggle:hover{background:#262626;border-color:#999}
+    .catalog-toggle::after{content:"";width:7px;height:7px;border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:rotate(45deg);margin-top:-4px}
+    .catalog-toggle[aria-expanded="true"]::after{transform:rotate(225deg);margin-top:4px}
+    @media(max-width:650px){.catalog-toggle{margin-top:12px}}
   </style>
   <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-9382191250873184" crossorigin="anonymous"></script>
 </head>
@@ -229,5 +237,35 @@
 </main>
 <footer><div class="wrap footer-row"><span>© 2026 STANCE. All rights reserved.</span><a href="https://github.com/lee1431/stance" target="_blank" rel="noopener noreferrer">GitHub</a></div></footer>
 
+
+<script>
+  (() => {
+    const visibleLimit = 4;
+    document.querySelectorAll('.catalog').forEach(section => {
+      const grid = section.querySelector('.grid');
+      if (!grid) return;
+      const cards = Array.from(grid.children).filter(card => card.classList.contains('project'));
+      if (cards.length <= visibleLimit) return;
+      grid.id = section.id + '-items';
+      const overflow = cards.slice(visibleLimit);
+      const toggle = document.createElement('button');
+      toggle.type = 'button';
+      toggle.className = 'catalog-toggle';
+      toggle.setAttribute('aria-controls', grid.id);
+      let expanded = false;
+      const render = () => {
+        overflow.forEach(card => { card.hidden = !expanded; });
+        toggle.setAttribute('aria-expanded', String(expanded));
+        toggle.textContent = expanded ? '접기' : '더 보기 (' + overflow.length + '개)';
+      };
+      toggle.addEventListener('click', () => {
+        expanded = !expanded;
+        render();
+      });
+      render();
+      grid.after(toggle);
+    });
+  })();
+</script>
 </body>
 </html>
