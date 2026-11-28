@@ -89,6 +89,83 @@ def normalize_day(value):
     return {"selected": selected, "rounds": rounds}
 
 
+
+# Server-side road routing; never use a public demo or a client-supplied URL.
+def recommend_road_order(distances):
+    import math
+    n = len(distances)
+    if n < 2 or any(not isinstance(row, list) or len(row) != n for row in distances):
+        raise ValueError("도로 거리표가 불완전합니다.")
+
+    def edge(a, b):
+        v = distances[a][b]
+        return v if type(v) in (int, float) and math.isfinite(v) and v >= 0 else math.inf
+
+    def cost(order):
+        return sum(edge(a, b) for a, b in zip(order, order[1:]))
+
+    original = list(range(n))
+    greedy = [0]
+    remaining = set(range(1, n))
+    while remaining:
+        candidate = min(remaining, key=lambda i: (edge(greedy[-1], i), i))
+        greedy.append(candidate)
+        remaining.remove(candidate)
+    order = min((original, greedy), key=cost)
+    best = cost(order)
+    # Exact open path with fixed start for small matrices.
+    if n <= 11:
+        states = {(1, 0): (0, (0,))}
+        for mask in range(1, 1 << n, 2):
+            for end in range(n):
+                state = states.get((mask, end))
+                if state is None:
+                    continue
+                for nxt in range(1, n):
+                    if mask & (1 << nxt):
+                        continue
+                    score = state[0] + edge(end, nxt)
+                    key = (mask | (1 << nxt), nxt)
+                    if score < states.get(key, (math.inf, ()))[0]:
+                        states[key] = (score, state[1] + (nxt,))
+        final = min((states.get(((1 << n) - 1, i), (math.inf, ())) for i in range(1, n)), key=lambda x: x[0])
+        if final[0] < best:
+            best, order = final[0], list(final[1])
+    else:
+        # Directed 2-opt: one-way roads mean reverse edges have different distances.
+        # Evaluate only changed edges using an accumulated reverse cost.
+        for _ in range(8):
+            improved = False
+            for i in range(1, n - 1):
+                for j in range(i + 1, n):
+                    trial = order[:i] + order[i:j+1][::-1] + order[j+1:]
+                    score = cost(trial)
+                    if score + 0.01 < best:
+                        order, best, improved = trial, score, True
+            if not improved:
+                break
+    if not math.isfinite(best):
+        raise ValueError("모든 배송지를 연결하는 자동차 경로를 찾지 못했습니다.")
+    baseline = cost(original)
+    return order, best, baseline if math.isfinite(baseline) else None
+
+
+def fetch_osrm(base, service, points, query):
+    from urllib.parse import urlsplit
+    from urllib.request import urlopen
+    parts = urlsplit(base)
+    if parts.scheme not in ("http", "https") or not parts.hostname or parts.username or parts.password or parts.query or parts.fragment:
+        raise ValueError("센터 도로 엔진 URL 설정을 확인하세요.")
+    if parts.hostname.lower().rstrip(".") in ("router.project-osrm.org", "routing.openstreetmap.de"):
+        raise ValueError("공개 시험용 도로 서버는 사용할 수 없습니다.")
+    coords = ";".join(f"{p['lng']:.6f},{p['lat']:.6f}" for p in points)
+    url = base.rstrip("/") + "/" + service + "/v1/driving/" + coords + "?" + query
+    with urlopen(url, timeout=20) as response:
+        data = json.loads(response.read(8 * 1024 * 1024 + 1))
+    if data.get("code") != "Ok":
+        raise ValueError("도로 엔진에서 자동차 경로를 찾지 못했습니다.")
+    return data
+
 def install_driver(app, connect, authenticated_user):
     with closing(connect()) as db:
         db.execute("""
@@ -305,6 +382,45 @@ def install_driver(app, connect, authenticated_user):
         response = send_file(io.BytesIO(row["photo_jpeg"]), mimetype="image/jpeg", max_age=0)
         response.headers["Cache-Control"] = "private, no-store"
         return response
+
+
+    @app.post("/ddsm/api/driver/recommend-route")
+    def driver_recommend_route():
+        import math
+        import os
+        user = authenticated_user()
+        if not user:
+            return jsonify(ok=False, error="센터 기기 연결이 필요합니다."), 401
+        base = os.environ.get("DDSM_OSRM_URL", "").strip()
+        if not base:
+            return jsonify(ok=False, error="센터에 도로 경로 엔진이 아직 설정되지 않았습니다."), 503
+        if request.content_length is not None and request.content_length > 32768:
+            return jsonify(ok=False, error="도로 경로 요청 크기 초과"), 413
+        value = request.get_json(silent=True)
+        points = value.get("points") if isinstance(value, dict) else None
+        if not isinstance(points, list) or not 2 <= len(points) <= 100:
+            return jsonify(ok=False, error="출발점 포함 2~100개 좌표가 필요합니다."), 400
+        if any(not isinstance(p, dict) or any(type(p.get(k)) not in (int, float) or not math.isfinite(p[k]) or abs(p[k]) > bound for k, bound in (("lat", 90), ("lng", 180))) for p in points):
+            return jsonify(ok=False, error="유효하지 않은 좌표입니다."), 400
+        # Only numeric coordinates leave the DDSM server. No names or waybills.
+        points = [{"lat": p["lat"], "lng": p["lng"]} for p in points]
+        try:
+            table = fetch_osrm(base, "table", points, "annotations=distance")
+            matrix = table.get("distances")
+            if not isinstance(matrix, list) or len(matrix) != len(points):
+                raise ValueError("도로 거리표가 불완전합니다.")
+            order, meters, original = recommend_road_order(matrix)
+            route = fetch_osrm(base, "route", [points[i] for i in order], "overview=full&geometries=geojson&steps=false")
+            candidate = route.get("routes", [{}])[0]
+            path = candidate.get("geometry", {}).get("coordinates")
+            if not isinstance(path, list) or len(path) < 2 or any(not isinstance(p, list) or len(p) < 2 or any(type(v) not in (int, float) or not math.isfinite(v) for v in p[:2]) or abs(p[0]) > 180 or abs(p[1]) > 90 for p in path):
+                raise ValueError("도로 경로 선을 확인할 수 없습니다.")
+            return jsonify(ok=True, order=order, meters=meters, original_meters=original,
+                           path=[{"lat": p[1], "lng": p[0]} for p in path])
+        except ValueError as error:
+            return jsonify(ok=False, error=str(error)), 422
+        except Exception:
+            return jsonify(ok=False, error="센터 도로 경로 엔진에 연결하지 못했습니다."), 502
 
     @app.route("/ddsm/api/driver/work-day", methods=["GET", "PUT"])
     def driver_work_day():

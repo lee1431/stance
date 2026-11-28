@@ -729,3 +729,17 @@ body[data-page="list"] #backButton,body[data-page="list"] #workScanButton{displa
 .ad-banner-link:focus-visible{outline:2px solid var(--text-primary,#fff);outline-offset:-2px}
 .ad-banner-link img{display:block;width:100%;max-width:320px;height:auto;max-height:50px;object-fit:contain}
 .ad-banner--stats{margin:20px auto 12px}
+
+/* Preview before applying a road-distance recommendation. */
+.route-recommend-button{width:100%;min-height:48px;margin:6px 0 0;font-size:15px;font-weight:800}
+.route-dialog{width:min(640px,100%);max-height:100dvh;overflow:auto}
+.route-dialog #routeOrigin{width:100%;min-height:46px;margin-bottom:6px}
+.route-dialog #routeStatus{min-height:20px;white-space:pre-wrap}
+.route-round{padding:14px;margin:12px 0;border:1px solid var(--border-card);border-radius:12px;background:var(--surface-card)}
+.route-round h3{font-size:16px;margin:0 0 6px}
+.route-round p{font-size:13px;color:var(--text-secondary);margin:5px 0;overflow-wrap:anywhere}
+.route-round ol{margin:10px 0;padding-left:24px;font-size:13px;line-height:1.65}
+.route-round li{padding:4px 0;overflow-wrap:anywhere}
+.route-map{height:260px;margin-top:10px;border:1px solid var(--border-card);border-radius:10px;overflow:hidden}
+.route-footer{margin-top:16px;padding-top:10px;border-top:1px solid var(--border-card)}
+#routeDialog button:disabled{opacity:.55;cursor:not-allowed}
