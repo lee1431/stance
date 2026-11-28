@@ -1,401 +1,164 @@
 <!DOCTYPE html>
 <html lang="ko">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>STANCE | Creative LocalFlow</title>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;700;900&display=swap" rel="stylesheet">
-    <link rel="icon" href="https://mrdindoin.ddns.net/favc/favicon.ico" />
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
-
-    <style>
-        :root {
-            --bg-color: #0a0a0a;
-            --text-color: #ffffff;
-            --accent-color: #3498db;
-            --gray: #888;
-        }
-
-        * {
-            margin: 0;
-            padding: 0;
-            box-sizing: border-box;
-        }
-
-        body {
-            background-color: var(--bg-color);
-            color: var(--text-color);
-            font-family: 'Inter', sans-serif;
-            line-height: 1.6;
-            overflow-x: hidden;
-        }
-
-        #bg-canvas {
-            position: fixed;
-            top: 0;
-            left: 0;
-            z-index: -1;
-        }
-
-        section {
-            min-height: 100vh;
-            display: flex;
-            flex-direction: column;
-            justify-content: center;
-            padding: 0 10%;
-            opacity: 0;
-            transform: translateY(30px);
-            transition: all 1s ease-out;
-        }
-
-        section.visible {
-            opacity: 1;
-            transform: translateY(0);
-        }
-
-        header {
-            position: fixed;
-            top: 0;
-            width: 100%;
-            padding: 2rem 10%;
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            z-index: 100;
-        }
-
-        .logo {
-            font-weight: 900;
-            font-size: 1.5rem;
-            letter-spacing: 5px;
-            text-transform: uppercase;
-        }
-
-        .hero h1 {
-            font-size: clamp(3rem, 10vw, 6rem);
-            font-weight: 900;
-            line-height: 1.1;
-            margin-bottom: 2rem;
-        }
-
-        .hero p {
-            font-size: 1.2rem;
-            max-width: 600px;
-            color: var(--gray);
-        }
-
-        .project-grid {
-            display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
-            gap: 2rem;
-            margin-top: 3rem;
-        }
-
-        .card {
-            background: rgba(255, 255, 255, 0.05);
-            padding: 2.5rem;
-            border-left: 2px solid var(--gray);
-            transition: 0.3s;
-            cursor: pointer;
-            text-decoration: none;
-            color: inherit;
-        }
-
-        .card:hover {
-            background: rgba(255, 255, 255, 0.1);
-            border-left: 2px solid var(--accent-color);
-            transform: translateX(10px);
-        }
-
-        .card h3 {
-            margin-bottom: 1rem;
-            font-size: 1.5rem;
-        }
-
-        .card p {
-            color: var(--gray);
-            font-size: 0.9rem;
-        }
-
-        .contact h2 {
-            font-size: 3rem;
-            margin-bottom: 1.5rem;
-        }
-
-        .contact p {
-            color: var(--gray);
-        }
-
-        .contact-info {
-            margin-top: 2rem;
-        }
-
-        .email-link {
-            display: inline-block;
-            font-size: 1.5rem;
-            color: var(--accent-color);
-            text-decoration: none;
-            border-bottom: 1px solid var(--accent-color);
-            margin-bottom: 1.5rem;
-        }
-
-        .contact-actions {
-            display: flex;
-            flex-wrap: wrap;
-            gap: 1rem;
-            align-items: center;
-            margin-top: 1rem;
-        }
-
-        .contact-btn {
-            background: transparent;
-            color: var(--text-color);
-            border: 1px solid var(--accent-color);
-            padding: 0.75rem 1rem;
-            font-family: inherit;
-            font-size: 0.95rem;
-            cursor: pointer;
-            transition: 0.3s;
-        }
-
-        .contact-btn:hover {
-            background: var(--accent-color);
-            color: #fff;
-        }
-
-        .copy-message {
-            margin-top: 1rem;
-            color: var(--gray);
-            font-size: 0.9rem;
-            min-height: 1.2rem;
-        }
-
-        footer {
-            padding: 5rem 10% 2rem;
-            font-size: 0.8rem;
-            color: #444;
-            text-align: center;
-        }
-
-        @media (max-width: 768px) {
-            section {
-                padding: 0 5%;
-            }
-
-            header {
-                padding: 1.5rem 5%;
-            }
-
-            .email-link {
-                font-size: 1.1rem;
-                word-break: break-all;
-            }
-
-            .contact-actions {
-                flex-direction: column;
-                align-items: flex-start;
-            }
-
-            .contact-btn {
-                width: 100%;
-                max-width: 260px;
-            }
-        }
-    </style>
-    <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-9382191250873184" crossorigin="anonymous"></script>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="스탕스는 오픈소스 기반으로 최소의 비용, 최대의 효율을 추구하는 종합 기술 솔루션 기업입니다. 소프트웨어 개발, 독립형 인프라, 제조, 유통 및 광고.">
+  <meta name="theme-color" content="#0a0a0a">
+  <title>STANCE | Minimum Cost. Maximum Efficiency.</title>
+  <link rel="icon" href="https://mrdindoin.ddns.net/favc/favicon.ico">
+  <style>
+    :root{color-scheme:dark;--bg:#0a0a0a;--panel:#121212;--text:#f5f5f3;--muted:#aaa;--line:#303030;--max:1120px}
+    *{box-sizing:border-box}
+    html{scroll-behavior:smooth;scroll-padding-top:90px}
+    body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Malgun Gothic",sans-serif;line-height:1.65;word-break:keep-all}
+    a{color:inherit;text-decoration:none}
+    button{font:inherit}
+    a:focus-visible,button:focus-visible{outline:2px solid white;outline-offset:5px}
+    .wrap{width:min(var(--max),calc(100% - 64px));margin:auto}
+    header{position:sticky;top:0;z-index:10;background:#0a0a0a;border-bottom:1px solid var(--line)}
+    .nav{display:flex;align-items:center;justify-content:space-between;gap:20px;min-height:72px}
+    .logo{font-weight:850;font-size:23px;letter-spacing:.13em;line-height:1}
+    nav{display:flex;align-items:center;gap:26px;flex-wrap:wrap}
+    nav a{font-size:12px;color:var(--muted);font-weight:650;letter-spacing:.06em}
+    nav a:hover,nav a:focus-visible{color:white}
+    .hero{padding:clamp(70px,12vw,160px) 0 clamp(65px,9vw,110px)}
+    .eyebrow{font-size:11px;font-weight:700;letter-spacing:.15em;color:var(--muted);text-transform:uppercase;margin:0 0 22px}
+    h1,h2,h3,p{margin:0}
+    h1{font-size:clamp(38px,7.4vw,88px);line-height:1.15;letter-spacing:-.065em;font-weight:800}
+    h1 span{display:block}
+    .hero-desc{font-size:clamp(15px,2vw,20px);color:var(--muted);max-width:650px;margin-top:30px}
+    .hero-actions,.contact-actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:32px}
+    .btn{display:inline-flex;justify-content:center;align-items:center;min-height:46px;padding:11px 18px;border:1px solid #555;border-radius:4px;color:var(--text);background:transparent;cursor:pointer;font-weight:650;font-size:13px}
+    .btn.primary{background:#f5f5f3;color:#0a0a0a;border-color:#f5f5f3}
+    .btn:hover{background:#282828}.btn.primary:hover{background:#d8d8d8}
+    .hero-note{border-top:1px solid var(--line);margin-top:56px;padding-top:22px;display:flex;justify-content:space-between;align-items:start;gap:20px}
+    .hero-note p{color:var(--muted);font-size:14px}.hero-note strong{display:block;font-size:16px;margin-bottom:4px}
+    .hero-note small{font-size:11px;color:var(--muted);letter-spacing:.09em}
+    .section{padding:72px 0;border-top:1px solid var(--line)}
+    .section-head{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:24px;align-items:end;margin-bottom:32px}
+    .section-head .eyebrow{margin-bottom:10px}
+    h2{font-size:clamp(26px,4vw,44px);line-height:1.25;letter-spacing:-.045em}
+    .section-head>p{color:var(--muted);font-size:15px;max-width:470px}
+    .grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+    .tile,.project{background:var(--panel);border:1px solid var(--line);padding:26px;border-radius:6px;min-width:0}
+    .tile small,.project small{color:var(--muted);font-size:11px;letter-spacing:.12em;font-weight:650}
+    .tile h3,.project h3{font-size:20px;margin:9px 0 8px;letter-spacing:-.025em}
+    .tile p,.project p{font-size:14px;color:var(--muted)}
+    .policy{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+    .policy article{border:1px solid var(--line);padding:26px;border-radius:6px}
+    .policy article:first-child{background:#f5f5f3;color:#101010}
+    .policy article:first-child small{color:#555}
+    .policy h3{font-size:24px;margin:8px 0 12px}
+    .policy small{font-size:11px;color:var(--muted);letter-spacing:.1em}
+    .policy ul{margin:0;padding:0;list-style:none}
+    .policy li{padding:11px 0;border-top:1px solid var(--line);font-size:14px}
+    .policy article:first-child li{border-color:#d5d5d5}
+    .fineprint{font-size:13px;color:var(--muted);margin-top:18px}
+    .fields{border-top:1px solid var(--line)}
+    .field{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:20px;padding:18px 0;border-bottom:1px solid var(--line)}
+    .field strong{font-size:14px;letter-spacing:.07em}.field span{font-size:14px;color:var(--muted)}
+    .project{display:block;position:relative;padding-right:44px}
+    a.project:hover{border-color:#aaa;background:#1a1a1a}
+    a.project::after{content:"↗";position:absolute;top:24px;right:20px;color:var(--muted);font-size:18px}
+    .project.featured{border-color:#777}
+    .project.featured small{color:#eee}
+    .contact-email{display:inline-block;margin-top:22px;font-size:clamp(17px,3vw,27px);overflow-wrap:anywhere;border-bottom:1px solid #777}
+    #copy-message{min-height:24px;color:var(--muted);font-size:13px;margin-top:10px}
+    footer{border-top:1px solid var(--line);padding:26px 0 36px;color:var(--muted);font-size:12px}
+    .footer-row{display:flex;flex-wrap:wrap;gap:12px;justify-content:space-between}
+    @media(max-width:650px){
+      .wrap{width:calc(100% - 36px)}
+      .nav{min-height:64px;gap:12px;flex-wrap:wrap;padding:15px 0}
+      .logo{font-size:20px}nav{gap:12px}nav a{font-size:10px}
+      .hero{padding:68px 0 50px}.hero-desc{margin-top:22px}
+      .hero-note{margin-top:38px;flex-direction:column;gap:12px}
+      .section{padding:48px 0}.section-head{grid-template-columns:1fr;gap:14px;margin-bottom:24px}
+      .grid,.policy{grid-template-columns:1fr}.tile,.project,.policy article{padding:20px}
+      .project{padding-right:42px}.field{grid-template-columns:1fr;gap:4px}
+    }
+    @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+  </style>
+  <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-9382191250873184" crossorigin="anonymous"></script>
 </head>
-
 <body>
-
-    <header>
-        <div class="logo">STANCE</div>
-    </header>
-
-    <canvas id="bg-canvas"></canvas>
-
-    <section class="hero">
-        <h1>CREATIVE<br>LOCALFLOW.</h1>
-        <p>
-            단위지역기반의 독립적인 디지털 생태계를 구축합니다.
-            불필요한 프레임워크 없이 순수한 비즈니스 로직(LocalFlow)을 구현합니다.
-        </p>
-    </section>
-
-    <section class="projects">
-        <h2>ARCHIVE & WORKS</h2>
-
-        <div class="project-grid">
-
-            <a href="https://localflow.info" class="card" target="_blank" rel="noopener noreferrer">
-                <h3>Localflow - 로컬플로우</h3>
-                <p>소상공인을 위한 상생 프로젝트.</p>
-            </a>           
-
-            <a href="./planetfarm.html" class="card" target="_blank" rel="noopener noreferrer">
-                <h3>PLANET Farm</h3>
-                <p>지역 소도시 폐교를 이용한 스마트팜.</p>
-            </a>
-
-            <a href="./aquaponics.html" class="card" target="_blank" rel="noopener noreferrer">
-                <h3>STANCE Aquaponics</h3>
-                <p>무사료 친황경 댐 양식업.</p>
-            </a>
-            
-            <a href="./lib.html" class="card" target="_blank" rel="noopener noreferrer">
-                <h3>Resources Library</h3>
-                <p>전용 라이브러리 저장 공간입니다.</p>
-            </a>
-
-            <a href="./games/index.html" class="card" target="_blank" rel="noopener noreferrer">
-                <h3>Snack Games</h3>
-                <p>간단 게임즈.</p>
-            </a>
-
-            <a href="./cs.html" class="card" target="_blank" rel="noopener noreferrer">
-                <h3>Support Board</h3>
-                <p>문의글을 남기고 답변을 확인하세요.</p>
-            </a>
-
-            <a href="./apps/daily-feed/" class="card" target="_blank" rel="noopener noreferrer">
-                <h3>당일피드 - 한 줄 기록</h3>
-                <p>오늘의 생각과 할 일을 한 줄씩 기록하고 날짜별로 확인합니다.</p>
-            </a>
-
-            <a href="./dsd/" class="card" target="_blank" rel="noopener noreferrer">
-                <h3>DSD - 배송 지도</h3>
-                <p>배송지 등록과 코스 편성·경로 관리 서비스.</p>
-            </a>
-        </div>
-    </section>
-
-    <section class="contact">
-        <h2>GET IN TOUCH</h2>
-        <p>비즈니스 문의 및 협업 제안은 언제나 환영합니다.</p>
-
-        <div class="contact-info">
-            <a href="mailto:llsshh1431@naver.com" class="email-link">
-                llsshh1431@naver.com
-            </a>
-
-            <div class="contact-actions">
-                <button type="button" class="contact-btn" onclick="copyEmail()">
-                    이메일 주소 복사
-                </button>
-
-                <button type="button" class="contact-btn" onclick="openNaverMail()">
-                    네이버 메일 열기
-                </button>
-            </div>
-
-            <p id="copy-message" class="copy-message"></p>
-        </div>
-    </section>
-
-    <footer>
-        &copy; 2026 STANCE. All Rights Reserved.
-    </footer>
-
-    <script>
-        const scene = new THREE.Scene();
-
-        const camera = new THREE.PerspectiveCamera(
-            75,
-            window.innerWidth / window.innerHeight,
-            0.1,
-            1000
-        );
-
-        const renderer = new THREE.WebGLRenderer({
-            canvas: document.getElementById('bg-canvas'),
-            antialias: true,
-            alpha: true
-        });
-
-        renderer.setSize(window.innerWidth, window.innerHeight);
-        renderer.setPixelRatio(window.devicePixelRatio);
-
-        const geometry = new THREE.BufferGeometry();
-        const vertices = [];
-
-        for (let i = 0; i < 5000; i++) {
-            vertices.push(
-                THREE.MathUtils.randFloatSpread(2000),
-                THREE.MathUtils.randFloatSpread(2000),
-                THREE.MathUtils.randFloatSpread(2000)
-            );
-        }
-
-        geometry.setAttribute(
-            'position',
-            new THREE.Float32BufferAttribute(vertices, 3)
-        );
-
-        const material = new THREE.PointsMaterial({
-            color: 0x444444,
-            size: 2
-        });
-
-        const points = new THREE.Points(geometry, material);
-        scene.add(points);
-
-        camera.position.z = 1000;
-
-        function animate() {
-            requestAnimationFrame(animate);
-
-            points.rotation.x += 0.0005;
-            points.rotation.y += 0.0005;
-
-            renderer.render(scene, camera);
-        }
-
-        animate();
-
-        window.addEventListener('resize', () => {
-            camera.aspect = window.innerWidth / window.innerHeight;
-            camera.updateProjectionMatrix();
-
-            renderer.setSize(window.innerWidth, window.innerHeight);
-        });
-
-        const observerOptions = {
-            threshold: 0.2
-        };
-
-        const observer = new IntersectionObserver((entries) => {
-            entries.forEach(entry => {
-                if (entry.isIntersecting) {
-                    entry.target.classList.add('visible');
-                }
-            });
-        }, observerOptions);
-
-        document.querySelectorAll('section').forEach(section => {
-            observer.observe(section);
-        });
-
-        const contactEmail = 'llsshh1431@naver.com';
-
-        function copyEmail() {
-            navigator.clipboard.writeText(contactEmail)
-                .then(() => {
-                    document.getElementById('copy-message').textContent =
-                        '이메일 주소가 복사되었습니다.';
-                })
-                .catch(() => {
-                    document.getElementById('copy-message').textContent =
-                        '복사에 실패했습니다. 이메일 주소를 직접 복사해주세요: ' + contactEmail;
-                });
-        }
-
-        function openNaverMail() {
-            window.open(
-                'https://mail.naver.com',
-                '_blank',
-                'noopener,noreferrer'
-            );
-        }
-    </script>
-
+<header>
+  <div class="wrap nav">
+    <a class="logo" href="#" aria-label="스탕스 홈">STANCE.</a>
+    <nav aria-label="주 메뉴">
+      <a href="#about">ABOUT</a><a href="#policy">POLICY</a><a href="#projects">PROJECTS</a><a href="#contact">CONTACT</a>
+    </nav>
+  </div>
+</header>
+<main>
+  <section class="wrap hero" aria-labelledby="hero-title">
+    <p class="eyebrow">Open source / Total technology solutions</p>
+    <h1 id="hero-title"><span>최소의 비용으로,</span><span>최대의 효율을.</span></h1>
+    <p class="hero-desc">스탕스는 오픈소스를 기반으로 불필요한 비용과 복잡성을 줄이고, 누구나 사용할 수 있는 기술과 독립적인 디지털 생태계를 구축합니다.</p>
+    <div class="hero-actions"><a class="btn primary" href="#projects">프로젝트 보기 →</a><a class="btn" href="#policy">비용 정책 보기</a></div>
+    <div class="hero-note"><div><strong>기술은 누구나 사용할 수 있어야 합니다.</strong><p>개발의 진입장벽을 낮추고 지속 가능한 운영 환경을 만듭니다.</p></div><small>MINIMUM COST. MAXIMUM EFFICIENCY.</small></div>
+  </section>
+  <section id="about" class="wrap section" aria-labelledby="about-title">
+    <div class="section-head"><div><p class="eyebrow">01 / Our principles</p><h2 id="about-title">기술을 대하는 태도.</h2></div><p>기존의 Creative LocalFlow 철학을 바탕으로 실질적인 비즈니스 로직과 지역 기반의 독립적인 기술 환경에 집중합니다.</p></div>
+    <div class="grid">
+      <article class="tile"><small>01 / OPEN SOURCE</small><h3>개방성</h3><p>공개된 기술을 활용하고 공개 프로젝트의 개발 결과물을 공유합니다.</p></article>
+      <article class="tile"><small>02 / EFFICIENCY</small><h3>효율성</h3><p>불필요한 프레임워크와 비용을 줄이고 필요한 기능과 실질적인 성능에 집중합니다.</p></article>
+      <article class="tile"><small>03 / INDEPENDENCE</small><h3>독립성</h3><p>특정 플랫폼에 대한 의존도를 낮추고 직접 설치하고 운영할 수 있는 환경을 추구합니다.</p></article>
+      <article class="tile"><small>04 / SUSTAINABILITY</small><h3>지속 가능성</h3><p>개발 이후의 유지보수, 운영 비용, 기술의 수명까지 고려합니다.</p></article>
+    </div>
+  </section>
+  <section id="policy" class="wrap section" aria-labelledby="policy-title">
+    <div class="section-head"><div><p class="eyebrow">02 / Business model</p><h2 id="policy-title">개발보다 운영의 가치에.</h2></div><p>스탕스는 대부분의 소프트웨어를 무상으로 제작·공개합니다. 직접 설치하고 운영할 수 있으며, 전문적인 운영과 기술 지원에는 비용이 발생합니다.</p></div>
+    <div class="policy">
+      <article><small>FREE / SELF-HOSTED</small><h3>무상 제공</h3><ul><li>공개 소프트웨어 사용</li><li>공개 프로젝트 소스코드</li><li>설치 및 운영 가이드</li><li>사용자 직접 설치·운영</li></ul></article>
+      <article><small>PAID / MANAGED SERVICES</small><h3>유료 운영 지원</h3><ul><li>설치 및 환경 구축 대행</li><li>서버 및 서비스 운영 대행</li><li>유지보수 및 기술 지원</li><li>맞춤형 추가 개발 (별도 협의)</li></ul></article>
+    </div>
+    <p class="fineprint">직접 운영할 경우에도 장비, 전기, 통신 및 외부 서비스 이용 비용이 발생할 수 있습니다. 프로젝트별 제공 조건과 유료 지원 범위는 별도 협의합니다.</p>
+  </section>
+  <section id="business" class="wrap section" aria-labelledby="business-title">
+    <div class="section-head"><div><p class="eyebrow">03 / Business areas</p><h2 id="business-title">종합 기술 솔루션.</h2></div><p>소프트웨어에서 제품, 인프라, 유통과 광고까지 기술을 기반으로 다양한 사업을 전개합니다.</p></div>
+    <div class="fields">
+      <div class="field"><strong>SOFTWARE</strong><span>응용 소프트웨어 개발 및 공급</span></div>
+      <div class="field"><strong>INFRASTRUCTURE</strong><span>저비용 독립형 디지털 인프라 구축</span></div>
+      <div class="field"><strong>MANUFACTURING</strong><span>제품 연구개발 및 제조 · 낚시 및 수렵용구</span></div>
+      <div class="field"><strong>COMMERCE</strong><span>제품 유통 및 통신판매</span></div>
+      <div class="field"><strong>ADVERTISING</strong><span>디지털 광고 및 광고 대행</span></div>
+    </div>
+  </section>
+  <section id="projects" class="wrap section" aria-labelledby="projects-title">
+    <div class="section-head"><div><p class="eyebrow">04 / Archive &amp; works</p><h2 id="projects-title">프로젝트.</h2></div><p>스탕스가 개발하고 연구하는 서비스와 기술을 살펴보세요.</p></div>
+    <div class="grid">
+      <a class="project featured" href="./ddsm/"><small>SOFTWARE</small><h3>DDSM</h3><p>운송장 스캔, 배송지 지도, 배송 목록 및 현황 관리 시스템.</p></a>
+      <a class="project featured" href="https://localflow.info" target="_blank" rel="noopener noreferrer"><small>LOCAL PLATFORM</small><h3>LocalFlow — 로컬플로우</h3><p>소상공인을 위한 상생 프로젝트.</p></a>
+      <article class="project"><small>INFRASTRUCTURE / R&amp;D</small><h3>UVB</h3><p>스마트폰 기반의 독립형 서버 인프라 연구.</p></article>
+      <a class="project" href="./planetfarm.html"><small>AGRICULTURE / R&amp;D</small><h3>PLANET Farm</h3><p>지역 소도시 폐교를 이용한 스마트팜.</p></a>
+      <a class="project" href="./aquaponics.html"><small>ENVIRONMENT / R&amp;D</small><h3>STANCE Aquaponics</h3><p>무사료 친환경 댐 양식업 연구.</p></a>
+      <a class="project" href="./dsd/"><small>SOFTWARE / ARCHIVE</small><h3>DSD — 배송 지도</h3><p>배송지 등록과 코스 편성·경로 관리 서비스.</p></a>
+      <a class="project" href="./apps/daily-feed/"><small>DAILY TOOLS</small><h3>당일피드 — 한 줄 기록</h3><p>오늘의 생각과 할 일을 기록하고 날짜별로 확인합니다.</p></a>
+      <a class="project" href="./lib.html"><small>RESOURCES</small><h3>Resources Library</h3><p>전용 라이브러리 저장 공간.</p></a>
+      <a class="project" href="./games/index.html"><small>ENTERTAINMENT</small><h3>Snack Games</h3><p>간단하게 즐기는 게임 모음.</p></a>
+      <a class="project" href="./cs.html"><small>SUPPORT</small><h3>Support Board</h3><p>문의글을 남기고 답변을 확인하세요.</p></a>
+    </div>
+    <div class="hero-actions"><a class="btn" href="https://github.com/lee1431/stance" target="_blank" rel="noopener noreferrer">GitHub 저장소 ↗</a></div>
+  </section>
+  <section id="contact" class="wrap section" aria-labelledby="contact-title">
+    <div class="section-head"><div><p class="eyebrow">05 / Get in touch</p><h2 id="contact-title">함께 만들어갑니다.</h2></div><p>비즈니스 문의, 설치·운영 지원, 기술 협업 제안을 환영합니다.</p></div>
+    <a class="contact-email" id="contact-email" href="mailto:llsshh1431@naver.com">llsshh1431@naver.com</a>
+    <div class="contact-actions"><button type="button" class="btn" id="copy-email">이메일 주소 복사</button><a class="btn" href="https://mail.naver.com" target="_blank" rel="noopener noreferrer">네이버 메일 열기 ↗</a><a class="btn" href="./cs.html">문의 게시판 →</a></div>
+    <p id="copy-message" role="status" aria-live="polite"></p>
+  </section>
+</main>
+<footer><div class="wrap footer-row"><span>© 2026 STANCE. All rights reserved.</span><span>TOTAL TECHNOLOGY SOLUTIONS / CREATIVE LOCALFLOW.</span></div></footer>
+<script>
+  document.getElementById('copy-email').addEventListener('click',async()=>{
+    const message=document.getElementById('copy-message');
+    try{
+      await navigator.clipboard.writeText(document.getElementById('contact-email').textContent.trim());
+      message.textContent='이메일 주소가 복사되었습니다.';
+    }catch{
+      message.textContent='복사할 수 없습니다. 이메일 주소를 직접 복사해 주세요.';
+    }
+  });
+</script>
 </body>
 </html>
