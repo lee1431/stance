@@ -128,6 +128,33 @@
       .field{grid-template-columns:100px minmax(0,1fr);gap:12px;padding:13px 0}
       .field strong,.field span{font-size:13px}
     }
+
+    /* Separate each content section into a clearly bounded panel. */
+    main{padding-bottom:24px}
+    main > .section{
+      margin:0 auto 22px;
+      padding:34px 32px;
+      background:#111;
+      border:1px solid #3b3b3b;
+      border-radius:14px;
+    }
+    main > .section .section-head{
+      padding-bottom:22px;
+      border-bottom:1px solid #303030;
+      margin-bottom:24px;
+    }
+    #projects{border-color:#777}
+    #ideas{border-color:#454545}
+    .section .tile,.section .project{background:#191919;border-color:#363636}
+    .section .projects-grid .project{border-color:#666}
+    .section a.project:hover,.section a.project:focus-visible{background:#222;border-color:#aaa}
+    .support h2{margin-bottom:12px}
+    .support .btn{margin-top:2px}
+    @media(max-width:650px){
+      main{padding-bottom:12px}
+      main > .section{margin-bottom:14px;padding:24px 16px;border-radius:11px}
+      main > .section .section-head{padding-bottom:16px;margin-bottom:16px}
+    }
   </style>
   <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-9382191250873184" crossorigin="anonymous"></script>
 </head>
