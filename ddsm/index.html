@@ -7,7 +7,7 @@
   <meta name="description" content="DDSM - Daily, Scan, Delivery. 서버 동기화 기반 배송 스캔 대시보드">
   <title>DDSM | Daily · Scan · Delivery</title>
   <link rel="icon" href="favicon.svg?v=vehicle-20261118" type="image/svg+xml">
-  <link rel="stylesheet" href="style.css?v=44-route-recommend">
+  <link rel="stylesheet" href="style.css?v=45-text-banner">
   <script src="naver-map.js?v=4-address-classification" defer></script>
   <script src="address-utils.js?v=3-attached-units" defer></script>
   <script src="delivery-map.js?v=9-map-refresh" defer></script>
@@ -69,7 +69,7 @@
         <p id="scanResult" class="scan-status" role="status" aria-live="polite">카메라 준비 중</p>
         <p id="scanDetails" class="scan-details hidden"></p>
         <button id="recommendRoute" type="button" class="secondary-action route-recommend-button">전체 회차 추천 루트</button>
-        <div id="scanAdBanner" class="ad-banner ad-banner--scan" aria-label="광고 영역"><a class="ad-banner-link" href="../" target="_blank" rel="noopener noreferrer" aria-label="스탕스 홈페이지 (새 탭)"><img src="../banner/stance-320x50.gif" width="320" height="50" alt="STANCE — 스탕스 소프트웨어 솔루션" decoding="async"></a></div>
+        <div id="scanAdBanner" class="ad-banner ad-banner--scan" aria-label="광고 영역"><a class="ad-banner-link" href="../" target="_blank" rel="noopener noreferrer" aria-label="스탕스 홈페이지 — 최소의 비용으로, 최대의 효율을 (새 탭)"><span class="ad-banner-brand">STANCE.</span><span class="ad-banner-copy"><span class="ad-banner-message">최소의 비용으로, 최대의 효율을.<small>오픈소스 기반 소프트웨어 솔루션</small></span></span></a></div>
         <div class="recent-heading"><strong>스캔 목록</strong><span id="scanHint">0건</span></div>
         <div id="recentScans" class="recent-scans"></div>
       </section>
@@ -121,7 +121,7 @@
           <div class="progress-heading"><strong id="progressLabel">완료 0 / 0</strong><span id="remainingLabel">남은 배송 0건</span></div>
           <div class="progress-track" role="progressbar" aria-label="배송 완료율" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="progressTrack"><div id="progressFill"></div></div>
         </div>
-        <div id="listAdBanner" class="ad-banner ad-banner--list" aria-label="광고 영역"><a class="ad-banner-link" href="../" target="_blank" rel="noopener noreferrer" aria-label="스탕스 홈페이지 (새 탭)"><img src="../banner/stance-320x50.gif" width="320" height="50" alt="STANCE — 스탕스 소프트웨어 솔루션" decoding="async"></a></div>
+        <div id="listAdBanner" class="ad-banner ad-banner--list" aria-label="광고 영역"><a class="ad-banner-link" href="../" target="_blank" rel="noopener noreferrer" aria-label="스탕스 홈페이지 — 최소의 비용으로, 최대의 효율을 (새 탭)"><span class="ad-banner-brand">STANCE.</span><span class="ad-banner-copy"><span class="ad-banner-message">최소의 비용으로, 최대의 효율을.<small>오픈소스 기반 소프트웨어 솔루션</small></span></span></a></div>
         <div class="list-heading">
           <strong>배송 목록</strong><span>지도 순번대로 표시</span>
         </div>
@@ -219,7 +219,7 @@
     <div class="stats-date-row"><button id="statsPrev" type="button" aria-label="이전 날짜">‹</button><input id="statsDate" type="date" aria-label="통계 배송일"><button id="statsNext" type="button" aria-label="다음 날짜">›</button></div>
     <p id="statsStatus" class="dialog-footnote" role="status"></p>
     <div id="statsContent" aria-live="polite"></div>
-    <div id="statsAdBanner" class="ad-banner ad-banner--stats" aria-label="광고 영역"><a class="ad-banner-link" href="../" target="_blank" rel="noopener noreferrer" aria-label="스탕스 홈페이지 (새 탭)"><img src="../banner/stance-320x50.gif" width="320" height="50" alt="STANCE — 스탕스 소프트웨어 솔루션" decoding="async"></a></div>
+    <div id="statsAdBanner" class="ad-banner ad-banner--stats" aria-label="광고 영역"><a class="ad-banner-link" href="../" target="_blank" rel="noopener noreferrer" aria-label="스탕스 홈페이지 — 최소의 비용으로, 최대의 효율을 (새 탭)"><span class="ad-banner-brand">STANCE.</span><span class="ad-banner-copy"><span class="ad-banner-message">최소의 비용으로, 최대의 효율을.<small>오픈소스 기반 소프트웨어 솔루션</small></span></span></a></div>
   </dialog>
   <dialog id="centerSettingsDialog" class="sheet-dialog" aria-labelledby="centerSettingsTitle">
     <div class="dialog-head"><h2 id="centerSettingsTitle">소속 센터</h2><button id="closeCenterSettings" class="close-button" type="button" aria-label="닫기">✕</button></div>
