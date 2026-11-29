@@ -7,13 +7,13 @@
   <meta name="description" content="DDSM - Daily, Scan, Delivery. 서버 동기화 기반 배송 스캔 대시보드">
   <title>DDSM | Daily · Scan · Delivery</title>
   <link rel="icon" href="favicon.svg?v=vehicle-20261118" type="image/svg+xml">
-  <link rel="stylesheet" href="style.css?v=45-text-banner">
+  <link rel="stylesheet" href="style.css?v=46-round-route">
   <script src="naver-map.js?v=4-address-classification" defer></script>
   <script src="address-utils.js?v=3-attached-units" defer></script>
   <script src="delivery-map.js?v=9-map-refresh" defer></script>
   <script src="waybill.js?v=2-normalized" defer></script>
   <script src="center-link.js?v=3-code" defer></script>
-  <script src="app.js?v=42-route-recommend" defer></script>
+  <script src="app.js?v=43-round-coordinate-route" defer></script>
   <script src="theme.js?v=1" defer></script>
 </head>
 <body>
@@ -100,6 +100,7 @@
               <button id="mapRefresh" type="button" aria-label="배송 데이터 및 지도 새로고침" aria-busy="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14-5L3 9m0-6v6h6m-5 4a8 8 0 0 0 14 5l3-3m0 6v-6h-6"/></svg><span>새로고침</span></button>
               <button id="mapRound" class="map-round-button" type="button" aria-label="다음 배송 회차로 변경"><span id="mapRoundLabel">1회차</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16m-4-4 4 4-4 4M20 17H4m4-4-4 4 4 4"/></svg></button>
             </div>
+            <button id="recommendRouteMap" type="button" class="map-route-recommend">회차별 루트 추천</button>
             <div id="mapPopup" class="map-mini-popup hidden" role="group" aria-label="배송지 조작">
               <strong id="mapPopupName" class="map-popup-name"></strong>
               <div id="orderWheel" class="order-wheel" role="spinbutton" tabindex="0" aria-label="배송 순번 (좌우로 이동)" aria-orientation="horizontal" aria-valuemin="1" aria-valuemax="1" aria-valuenow="1">
@@ -121,6 +122,7 @@
           <div class="progress-heading"><strong id="progressLabel">완료 0 / 0</strong><span id="remainingLabel">남은 배송 0건</span></div>
           <div class="progress-track" role="progressbar" aria-label="배송 완료율" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="progressTrack"><div id="progressFill"></div></div>
         </div>
+        <button id="recommendRouteList" type="button" class="secondary-action route-recommend-button">회차별 루트 추천</button>
         <div id="listAdBanner" class="ad-banner ad-banner--list" aria-label="광고 영역"><a class="ad-banner-link" href="../" target="_blank" rel="noopener noreferrer" aria-label="스탕스 홈페이지 — 최소의 비용으로, 최대의 효율을 (새 탭)"><span class="ad-banner-brand">STANCE.</span><span class="ad-banner-copy"><span class="ad-banner-message">최소의 비용으로, 최대의 효율을.<small>오픈소스 기반 소프트웨어 솔루션</small></span></span></a></div>
         <div class="list-heading">
           <strong>배송 목록</strong><span>지도 순번대로 표시</span>
@@ -205,11 +207,15 @@
   </dialog>
   <dialog id="routeDialog" class="sheet-dialog route-dialog" aria-labelledby="routeTitle">
     <div class="dialog-head"><h2 id="routeTitle">전체 회차 추천 루트</h2><button id="closeRoute" type="button" class="close-button" aria-label="닫기">✕</button></div>
-    <p class="dialog-description">자동차 도로 이동거리 기준으로 각 회차의 미완료 배송 순서를 추천합니다. 적용 전에는 기존 순번을 변경하지 않습니다.</p>
-    <label class="input-label" for="routeOrigin">각 회차 출발 기준</label>
-    <select id="routeOrigin"><option value="gps">현재 위치 (각 회차 공통 출발점)</option><option value="first">회차별 기존 첫 미완료 배송지</option></select>
+    <p class="dialog-description">선택한 회차의 미완료 배송 순서를 추천합니다. 적용 전에는 기존 순번을 변경하지 않습니다.</p>
+    <label class="input-label" for="routeOrigin">출발지</label>
+    <select id="routeOrigin"><option value="center">대신택배 문화점 (충주시 사직로 23-1)</option><option value="gps">현재 위치</option><option value="first">회차별 기존 첫 미완료 배송지</option><option value="custom">직접 주소 입력</option></select>
+    <input id="routeCustomAddress" class="hidden" type="text" aria-label="직접 입력할 출발지 주소" placeholder="출발지 도로명 주소" maxlength="250">
+    <label class="input-label" for="routeMode">추천 기준</label>
+    <select id="routeMode"><option value="coordinate">좌표 기반 순번 추천 (도로 엔진 불필요)</option><option value="road">실제 도로거리 기반 추천 (OSRM 필요)</option></select>
+    <p class="dialog-footnote">좌표 기반 추천은 실제 도로거리나 통행 제한을 반영하지 않으며 지도에 직선을 그리지 않습니다.</p>
     <p class="dialog-footnote">마지막 배송지에서 종료하는 편도 경로입니다. 교통량, 상하차 시간 및 회차 간 이동은 포함하지 않습니다.</p>
-    <button id="calculateRoute" type="button" class="primary-action full-width">도로 경로 계산</button>
+    <button id="calculateRoute" type="button" class="primary-action full-width">추천 순번 계산</button>
     <p id="routeStatus" class="dialog-footnote" role="status" aria-live="polite"></p>
     <div id="routeResults"></div>
     <div class="route-footer"><button id="applyRoute" type="button" class="primary-action full-width" disabled>추천 순번 적용</button></div>
