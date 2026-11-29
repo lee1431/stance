@@ -26,7 +26,7 @@ MAX_ROWS = 15000
 MAX_COLUMNS = 160
 MAX_SHEETS = 20
 
-# Import four customer fields only. Waybill is an operational scan key, not customer data.
+# Normalize four customer fields for dispatch; preserve source columns for authenticated admin details.
 ALIASES = {
     "waybill": ["운송장번호", "운송장", "송장번호", "송장", "화물번호", "바코드", "trackingnumber", "trackingno", "waybill", "invoice"],
     "address": ["수화주도로명주소", "수화주지번주소", "수취인주소", "수령인주소", "받는분주소", "받는사람주소", "배송지주소", "도착주소", "배달주소", "배송주소", "주소", "도로명주소", "지번주소", "destinationaddress"],
@@ -191,7 +191,7 @@ def parse_grid(sheet_name, rows):
             "착불유무": standard["cod"],
             "연락처": standard.get("phone", ""),
         }
-        outputs.append({"sheet": sheet_name, "row_number": row_number, "raw": customer, "standard": standard})
+        outputs.append({"sheet": sheet_name, "row_number": row_number, "raw": customer, "source_raw": dict(zip(headers, cells)), "standard": standard})
         if len(outputs) > MAX_ROWS:
             raise ValueError("파일당 최대 15,000행을 초과했습니다.")
     return outputs
@@ -548,13 +548,42 @@ def install_admin(app, connect, authenticated_user, throttled, token_digest):
         output = []
         for row in days:
             for round_data in json.loads(row["day_json"]).get("rounds", []):
-                for stop in round_data.get("stops", []):
+                for position, stop in enumerate(round_data.get("stops", []), 1):
                     done = stop.get("status") == "done"
                     stamp = proofs.get((row["user_id"],stop["id"])) if done else None
                     output.append(dict(user_id=row["user_id"],driver=row["phone"],round=round_data["no"],
                         stop_id=stop["id"],waybill=stop["waybill"],recipient=stop.get("recipient",""),
+                        position=position,address=stop.get("address",""),phone=stop.get("phone",""),memo=stop.get("memo",""),
+                        lat=stop.get("lat"),lng=stop.get("lng"),scanned_items=stop.get("scannedItems",[]),
                         status="done" if done else "pending",has_photo=bool(stamp),completed_at=stamp))
-        return jsonify(ok=True,date=target,rows=output)
+        response = jsonify(ok=True,date=target,rows=output)
+        response.headers["Cache-Control"] = "private, no-store"
+        return response
+
+    @app.get("/ddsm/api/admin/delivery-detail")
+    def admin_delivery_detail():
+        denied = protected()
+        if denied:
+            return denied
+        target = request.args.get("date", "")
+        stop_id = request.args.get("stop_id", "")
+        user_id = request.args.get("user_id", "")
+        if not valid_date(target) or not re.fullmatch(r"[A-Za-z0-9_-]{1,100}", stop_id) or not re.fullmatch(r"[0-9]{1,12}", user_id):
+            return jsonify(ok=False,error="배송 정보 형식 오류"),400
+        with closing(connect()) as db:
+            day = db.execute("SELECT day_json FROM ddsm_driver_days WHERE user_id=? AND delivery_date=?", (int(user_id),target)).fetchone()
+            if not day:
+                return jsonify(ok=False,error="배송 기록이 없습니다."),404
+            stop = next((s for r in json.loads(day["day_json"]).get("rounds",[]) for s in r.get("stops",[]) if s.get("id")==stop_id),None)
+            if not stop:
+                return jsonify(ok=False,error="배송 기록이 없습니다."),404
+            waybill = re.sub(r"[\s-]", "", stop.get("waybill",""))
+            source = db.execute("""SELECT raw_json,source_file,sheet_name,source_row FROM admin_deliveries
+                WHERE delivery_date=? AND REPLACE(REPLACE(waybill,'-',''),' ','')=? ORDER BY id""",(target,waybill)).fetchall() if waybill else []
+            records = [dict(file=r["source_file"],sheet=r["sheet_name"],row=r["source_row"],fields=json.loads(r["raw_json"])) for r in source]
+        response = jsonify(ok=True,records=records)
+        response.headers["Cache-Control"] = "private, no-store"
+        return response
 
     @app.get("/ddsm/api/admin/delivery-proof")
     def admin_delivery_proof():
@@ -651,6 +680,7 @@ def install_admin(app, connect, authenticated_user, throttled, token_digest):
             for item in parsed:
                 std = item["standard"]
                 raw = json.dumps(item["raw"], ensure_ascii=False, separators=(",", ":"))
+                source_raw = json.dumps(item["source_raw"], ensure_ascii=False, separators=(",", ":"))
                 waybill = std.get("waybill", "").replace(" ", "")
                 business = std.get("recipient", "").strip()
                 address = std.get("address", "").strip()
@@ -671,7 +701,7 @@ def install_admin(app, connect, authenticated_user, throttled, token_digest):
                 params = (
                     target, signature, waybill, business, "", address,
                     std.get("phone", ""), "", std.get("cod", ""),
-                    "", "", destination_id, raw,
+                    "", "", destination_id, source_raw,
                     item["sheet"], item["row_number"], filename, batch
                 )
                 existed = db.execute(
