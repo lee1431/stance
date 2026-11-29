@@ -49,14 +49,19 @@
   function markerTitle(stop) {
     return String(stop.position) + '번 · ' + (String(stop.recipient || '').trim() || '수취인 미입력');
   }
+  function orderLabel(group){
+ const positions=[...new Set(group.map(s=>s.position))].sort((a,b)=>a-b);const ranges=[];
+ for(let i=0;i<positions.length;i++){const start=positions[i];let end=start;while(i+1<positions.length&&positions[i+1]===end+1){end=positions[++i];}ranges.push(start===end?String(start):start+'~'+end);}return ranges.join(', ');
+}
+  function groupTitle(group){return orderLabel(group)+'번 · '+group.length+'건 · 배송지 선택';}
   function icon(stop, group=[stop]) {
     const complete = group.every(s=>s.status==='done');
     const color = complete ? '#16855B' : '#087F8C';
-    const number = group.length>1?group.length+'건':String(stop.position);
-    const name=group.length>1?(group.filter(s=>s.status!=='done').length+'건 남음'):recipientName(stop);
+    const number = group.length>1?orderLabel(group):String(stop.position);
+    const name=group.length>1?group.length+'건':recipientName(stop);
     const content = '<div class="ddsm-map-marker' + (complete ? ' is-done' : '')
-      + '" style="--marker-color:' + color + '" title="' + escapeHtml(markerTitle(stop)) + '">'
-      + '<span class="ddsm-map-pin-order">' + escapeHtml(number) + '</span>'
+      + '" style="--marker-color:' + color + '" title="' + escapeHtml(group.length>1?groupTitle(group):markerTitle(stop)) + '">'
+      + '<span class="ddsm-map-pin-order" style="max-width:76px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:'+(number.length>7?'12':'17')+'px">' + escapeHtml(number) + '</span>'
       + '<span class="ddsm-map-pin-name">' + escapeHtml(name) + '</span>'
       + '</div>';
     return { content, size: new maps.Size(94, 64), anchor: new maps.Point(47, 61) };
@@ -143,7 +148,7 @@
       const coords = new maps.LatLng(s.lat, s.lng);
       let marker = markers.get(id);
       if (!marker) {
-        marker = new maps.Marker({ map, position: coords, icon: icon(s,group), clickable: true, title: group.length>1?group.length+'건 · 배송지 선택':markerTitle(s) });
+        marker = new maps.Marker({ map, position: coords, icon: icon(s,group), clickable: true, title: group.length>1?groupTitle(group):markerTitle(s) });
         maps.Event.addListener(marker, 'click', () => {
           if (active && typeof onSelect === 'function' && Date.now()-lastLongPress>500) {lastMarkerClick=Date.now();userInteracted=true;const current=markerGroups.get(id)||[s];const chosen=current.find(x=>x.status!=='done')||current[0];onSelect(chosen.id,chosen.roundNo,current.map(x=>x.id));}
         });
@@ -151,7 +156,7 @@
       } else {
         marker.setPosition(coords);
         marker.setIcon(icon(s,group));
-        if (typeof marker.setTitle === 'function') marker.setTitle(group.length>1?group.length+'건 · 배송지 선택':markerTitle(s));
+        if (typeof marker.setTitle === 'function') marker.setTitle(group.length>1?groupTitle(group):markerTitle(s));
       }
     }
     for (const [id, marker] of markers) {
