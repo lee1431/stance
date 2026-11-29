@@ -49,3 +49,15 @@
 .recurring-map-stage{position:relative;height:clamp(230px,45dvh,460px);border-radius:12px;overflow:hidden;background:#e7f0ec}
 #recurringMapCanvas{position:absolute;inset:0}
 .recurring-map-stage .map-crosshair .pin{transform:translateY(-16px)}
+
+/* Authenticated live status page */
+.live-link,.console-link{display:inline-flex;align-items:center;min-height:40px;padding:8px 12px;border-radius:10px;text-decoration:none;background:#087F8C;color:#fff;font-size:13px;font-weight:800}
+.console-link,.live-view .live-link{display:none}.live-view .console-link{display:inline-flex}
+#liveMapSection{display:none}.live-view #liveMapSection{display:block}
+.live-view #dashboard>section:not(#livePanel):not(.toolbar),.live-view #dashboard>.toolbar:first-child,.live-view #importForm,.live-view #importStatus{display:none!important}
+.live-drivers{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,185px),1fr));gap:8px;margin:12px 0}
+.live-drivers button{min-height:54px;text-align:left}.live-driver{display:flex;flex-direction:column;gap:5px}.live-driver span{font-size:12px;font-weight:500}.live-drivers button[aria-pressed=true]{border-color:#087F8C;background:#DDF3F0;color:#086774}
+.live-controls{display:flex;gap:8px;align-items:center;margin:12px 0;font-size:13px}.live-map-canvas{height:clamp(280px,45dvh,550px);border-radius:12px;overflow:hidden;background:#E7F0EC}
+.live-legend{display:flex;flex-wrap:wrap;gap:12px;font-size:12px;padding:10px 0}.live-legend .pending{color:#2563EB}.live-legend .done{color:#16855B}.live-legend .mixed{color:#D97706}
+.live-done td{background:#F0F9F4}.live-pending td{background:#F5F8FF}.live-done td:nth-child(7){color:#16855B;font-weight:800}.live-pending td:nth-child(7){color:#2563EB;font-weight:800}
+#deliveryStatusBody td:last-child button{margin:2px;white-space:nowrap}.live-detail-dialog{width:min(680px,94vw);max-height:90dvh;overflow:auto}.live-fields{padding:12px 0;border-top:1px solid #DEE9E4;margin:12px 0}.live-fields h3{font-size:14px;margin:0 0 10px;overflow-wrap:anywhere}.live-fields dl{display:grid;grid-template-columns:minmax(85px,1fr) minmax(0,2fr);gap:8px;margin:0;font-size:13px}.live-fields dt{font-weight:750;color:#52716D;overflow-wrap:anywhere}.live-fields dd{margin:0;overflow-wrap:anywhere;white-space:pre-wrap}#liveDetailFields>button{display:block;width:100%;text-align:left;margin:6px 0}
