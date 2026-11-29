@@ -162,6 +162,7 @@
   }
   let view = 'home';
   let workTab = 'map';
+  let mapGroupIds=[];
   let mapSelected = null, pinDraft = null, wheelValue = 1, wheelDrag = null, wheelFrame = 0, wheelPosition = 1, wheelSettleTimer = 0;
   const recentScanTimes = new Map();
   let statsRequest=0;
@@ -311,7 +312,7 @@
   }
   function closeMapPopup() {
     cancelAnimationFrame(wheelFrame); clearTimeout(wheelSettleTimer); wheelFrame=0; wheelSettleTimer=0; wheelDrag=null;
-    mapSelected=null; pinDraft=null;
+    mapSelected=null; pinDraft=null;mapGroupIds=[];
     $('mapPopup').classList.add('hidden'); $('pinPopup').classList.add('hidden');
     window.DDSM_DeliveryMap?.clearDraft();
   }
@@ -475,10 +476,19 @@
     $('proofDialog').addEventListener('close',clearProof);
     $('mapComplete').addEventListener('click',()=>{const stop=stops().find(s=>s.id===mapSelected);if(stop){if(stop.status==='done'){closeMapPopup();setDone(stop.id,false);}else openProof(stop);}});
   }
-  function selectMapStop(id, roundNo) {
+  function selectMapStop(id, roundNo, groupIds=[]) {
     if(round().no!==roundNo||view!=='delivery'||workTab!=='map')return;
     const stop=stops().find(s=>s.id===id);if(!stop)return;
     closeMapPopup(); mapSelected=id; wheelValue=stops().indexOf(stop)+1; wheelPosition=wheelValue;
+    mapGroupIds=groupIds.slice();
+    const picker=$('mapGroupSelect');
+    if(picker){
+      const members=stops().filter(s=>mapGroupIds.includes(s.id));
+      picker.replaceChildren();
+      for(const member of members){const opt=node('option','',(stops().indexOf(member)+1)+'번 · '+(member.recipient||member.waybill)+(member.status==='done'?' · 완료':''));opt.value=String(member.id);picker.append(opt);}
+      picker.value=String(id);picker.classList.toggle('hidden',members.length<2);
+      picker.setAttribute('aria-label','중첩 배송지 '+members.length+'건 선택');
+    }
     $('mapPopupName').textContent=stop.recipient||stop.waybill;
     $('mapComplete').textContent=stop.status==='done'?'완료 취소':'완료';
     $('mapViewProof').hidden=stop.status!=='done';
@@ -576,6 +586,7 @@
     const endDrag=e=>{if(wheelDrag&&e.pointerId===wheelDrag.id){wheelDrag=null;settle();}};
     wheel.addEventListener('pointercancel',endDrag);
     wheel.addEventListener('lostpointercapture',endDrag);
+    $('mapGroupSelect')?.addEventListener('change',e=>{const member=stops().find(s=>String(s.id)===e.target.value);if(member)selectMapStop(member.id,round().no,mapGroupIds);});
     $('mapOrderSave').addEventListener('click',()=>{const id=mapSelected,target=wheelValue-1;closeMapPopup();if(id)moveStopOrder(id,target);});
     $('mapEdit').addEventListener('click',()=>{const id=mapSelected;closeMapPopup();if(id)openEdit(id);});
     $('mapNav').addEventListener('click',e=>{const stop=stops().find(s=>s.id===mapSelected);if(!stop){e.preventDefault();return;}if(!naverNavigationUrl(stop)&&/Android|iPhone|iPad|iPod/i.test(navigator.userAgent)){e.preventDefault();if(!stop.address){toast('주소 또는 위치를 먼저 지정하세요.');return;}void locateAndLaunchNavigation(e.currentTarget,stop);}});
