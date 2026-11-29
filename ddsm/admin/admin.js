@@ -341,7 +341,7 @@
       const marker=new maps.Marker({
         map, position:new maps.LatLng(row.lat,row.lng),
         icon:{
-          content:'<div class="admin-map-marker" style="background:'+liveColor(group.statuses.map(status=>({status})))+'">' + count + '</div>',
+          content:'<div class="admin-map-marker" style="background:'+liveColor(group.statuses.map(status=>({status})))+';color:'+(group.statuses.every(status=>status==='done')?'#24533E':'#fff')+'">' + count + '</div>',
           size:new maps.Size(30,32),
           anchor:new maps.Point(15,29)
         },
@@ -384,7 +384,7 @@
   function liveElement(tag,cls,value){const el=document.createElement(tag);if(cls)el.className=cls;if(value!==undefined)el.textContent=String(value);return el;}
   function liveButton(label,action){const b=liveElement('button','',label);b.type='button';b.addEventListener('click',action);return b;}
   function filteredLive(){return liveRows.filter(r=>(!liveDriver||String(r.user_id)===liveDriver)&&(liveFilter==='all'||r.status===liveFilter));}
-  function liveColor(group){return group.every(r=>r.status==='done')?'#16855B':group.some(r=>r.status==='done')?'#D97706':'#2563EB';}
+  function liveColor(group){return group.every(r=>r.status==='done')?'#A7DCC0':group.some(r=>r.status==='done')?'#D97706':'#2563EB';}
   async function drawLiveMap(){
     const seq=++liveMapSeq, shown=filteredLive().filter(valid), root=$('liveMapCanvas');
     if(!liveView||!authToken||!root)return;
@@ -398,7 +398,7 @@
       const bounds=new sdk.LatLngBounds();
       for(const group of groups.values()){
         const row=group[0],position=new sdk.LatLng(row.lat,row.lng);bounds.extend(position);
-        const pin=new sdk.Marker({map:liveMap,position,title:group.length+'건',icon:{content:'<div class="admin-map-marker" style="background:'+liveColor(group)+'">'+(group.length>1?group.length+'건':String(row.position??'•'))+'</div>',size:new sdk.Size(30,32),anchor:new sdk.Point(15,29)}});
+        const pin=new sdk.Marker({map:liveMap,position,title:group.length+'건',icon:{content:'<div class="admin-map-marker" style="background:'+liveColor(group)+';color:'+(group.every(r=>r.status==='done')?'#24533E':'#fff')+'">'+(group.length>1?group.length+'건':String(row.position??'•'))+'</div>',size:new sdk.Size(30,32),anchor:new sdk.Point(15,29)}});
         sdk.Event.addListener(pin,'click',()=>{const pick=group.length===1?group[0]:null;if(pick)void showLiveDetail(pick);else showLiveGroup(group);});
         livePins.push(pin);
       }
@@ -834,9 +834,10 @@
     $('liveDetailDialog').addEventListener('close',()=>{++liveDetailSeq;$('liveDetailFields').replaceChildren();$('liveDetailPhoto').onclick=null;});
     if(liveView){
       document.body.classList.add('live-view');document.querySelector('h1').textContent='기사별 배송현황 LIVE';
-      setInterval(()=>{if(authToken&&!document.hidden&&!liveBusy&&!$('dashboard').hidden)void loadDeliveryStatus();},10000);
-      document.addEventListener('visibilitychange',()=>{if(!document.hidden&&authToken&&!liveBusy)void loadDeliveryStatus();});
     }
+    const refreshLiveStatus=()=>{if(authToken&&!document.hidden&&!liveBusy&&!$('dashboard').hidden)void loadDeliveryStatus();};
+    setInterval(refreshLiveStatus,60000);
+    document.addEventListener('visibilitychange',refreshLiveStatus);
     $('adminProofClose').addEventListener('click',()=>$('adminProofDialog').close());
     $('adminProofDialog').addEventListener('close',clearAdminProof);
     $('adminProofDownload').addEventListener('click',()=>{if(adminProofUrl){const a=document.createElement('a');a.href=adminProofUrl;a.download=adminProofFile;document.body.append(a);a.click();a.remove();}});
