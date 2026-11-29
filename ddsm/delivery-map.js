@@ -14,6 +14,15 @@
   let locationSignature='';
   let locationMarker=null,locationWatch=null,locationEpoch=0,locationPoint=null,locationCenterPending=false;
   let renderedSignature='';
+  const markerGroups=new Map();
+  function groupStops(stops){
+    const groups=[];
+    for(const stop of stops.filter(valid)){
+      const group=groups.find(g=>Math.hypot((stop.lat-g[0].lat)*111195,(stop.lng-g[0].lng)*111195*Math.cos(g[0].lat*Math.PI/180))<=10);
+      if(group)group.push(stop);else groups.push([stop]);
+    }
+    return groups;
+  }
   let requestQueue = [], working = 0;
   const inFlight = new Set();
 
@@ -40,14 +49,15 @@
   function markerTitle(stop) {
     return String(stop.position) + '번 · ' + (String(stop.recipient || '').trim() || '수취인 미입력');
   }
-  function icon(stop) {
-    const complete = stop.status === 'done';
+  function icon(stop, group=[stop]) {
+    const complete = group.every(s=>s.status==='done');
     const color = complete ? '#16855B' : '#087F8C';
-    const number = String(stop.position);
+    const number = group.length>1?group.length+'건':String(stop.position);
+    const name=group.length>1?(group.filter(s=>s.status!=='done').length+'건 남음'):recipientName(stop);
     const content = '<div class="ddsm-map-marker' + (complete ? ' is-done' : '')
       + '" style="--marker-color:' + color + '" title="' + escapeHtml(markerTitle(stop)) + '">'
       + '<span class="ddsm-map-pin-order">' + escapeHtml(number) + '</span>'
-      + '<span class="ddsm-map-pin-name">' + escapeHtml(recipientName(stop)) + '</span>'
+      + '<span class="ddsm-map-pin-name">' + escapeHtml(name) + '</span>'
       + '</div>';
     return { content, size: new maps.Size(94, 64), anchor: new maps.Point(47, 61) };
   }
@@ -125,29 +135,30 @@
   function draw(stops, roundNo) {
     if (!map) return;
     const keep = new Set();
-    for (const s of stops) {
-      if (!valid(s)) continue;
+    for (const group of groupStops(stops)) {
+      const s=group[0];
       const id = key(s);
+      markerGroups.set(id,group);
       keep.add(id);
       const coords = new maps.LatLng(s.lat, s.lng);
       let marker = markers.get(id);
       if (!marker) {
-        marker = new maps.Marker({ map, position: coords, icon: icon(s), clickable: true, title: markerTitle(s) });
+        marker = new maps.Marker({ map, position: coords, icon: icon(s,group), clickable: true, title: group.length>1?group.length+'건 · 배송지 선택':markerTitle(s) });
         maps.Event.addListener(marker, 'click', () => {
-          if (active && typeof onSelect === 'function' && Date.now()-lastLongPress>500) {lastMarkerClick=Date.now();userInteracted=true;onSelect(s.id,s.roundNo);}
+          if (active && typeof onSelect === 'function' && Date.now()-lastLongPress>500) {lastMarkerClick=Date.now();userInteracted=true;const current=markerGroups.get(id)||[s];const chosen=current.find(x=>x.status!=='done')||current[0];onSelect(chosen.id,chosen.roundNo,current.map(x=>x.id));}
         });
         markers.set(id, marker);
       } else {
         marker.setPosition(coords);
-        marker.setIcon(icon(s));
-        if (typeof marker.setTitle === 'function') marker.setTitle(markerTitle(s));
+        marker.setIcon(icon(s,group));
+        if (typeof marker.setTitle === 'function') marker.setTitle(group.length>1?group.length+'건 · 배송지 선택':markerTitle(s));
       }
     }
     for (const [id, marker] of markers) {
-      if (!keep.has(id)) { marker.setMap(null); markers.delete(id); }
+      if (!keep.has(id)) { marker.setMap(null); markers.delete(id); markerGroups.delete(id); }
     }
     const missing = stops.filter(s => !valid(s)).length;
-    $('deliveryMapCount').textContent = roundNo + '회차 · 지도 표시 ' + markers.size + '곳 / 전체 ' + stops.length + '건'
+    $('deliveryMapCount').textContent = roundNo + '회차 · 지도 표시 ' + markers.size + '곳 · 위치 확인 ' + (stops.length-missing) + '건 / 전체 ' + stops.length + '건'
       + (missing ? ' · 위치 미확인 ' + missing + '건' : '');
     if (!stops.length) {
       status('배송지 0건 · 지도를 자유롭게 이동할 수 있습니다.');
@@ -257,7 +268,7 @@
       requestQueue = [];
       failed = new Set();
       for (const marker of markers.values()) marker.setMap(null);
-      markers.clear();
+      markers.clear();markerGroups.clear();
     }
     if (currentRound !== roundNo) {
       currentRound = roundNo;
@@ -267,7 +278,7 @@
       ++geocodeGeneration;
       requestQueue = [];
       for(const marker of markers.values())marker.setMap(null);
-      markers.clear();renderedSignature='';
+      markers.clear();markerGroups.clear();renderedSignature='';
     }
     $('deliveryMapCount').textContent = roundNo + '회차 · ' + stops.length + '건';
     // Lazy load: no additional SDK request until the delivery page opens.
