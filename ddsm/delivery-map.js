@@ -56,7 +56,7 @@
   function groupTitle(group){return orderLabel(group)+'번 · '+group.length+'건 · 배송지 선택';}
   function icon(stop, group=[stop]) {
     const complete = group.every(s=>s.status==='done');
-    const color = complete ? '#16855B' : group.some(s=>s.status==='done') ? '#D97706' : '#2563EB';
+    const color = complete ? '#A7DCC0' : group.some(s=>s.status==='done') ? '#D97706' : '#2563EB';
     const number = group.length>1?orderLabel(group):String(stop.position);
     const name=group.length>1?group.length+'건':recipientName(stop);
     const content = '<div class="ddsm-map-marker' + (complete ? ' is-done' : '')
