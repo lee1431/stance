@@ -213,7 +213,7 @@
     <select id="routeOrigin"><option value="center">대신택배 문화점 (충주시 사직로 23-1)</option><option value="gps">현재 위치</option><option value="first">회차별 기존 첫 미완료 배송지</option><option value="custom">직접 주소 입력</option></select>
     <input id="routeCustomAddress" class="hidden" type="text" aria-label="직접 입력할 출발지 주소" placeholder="출발지 도로명 주소" maxlength="250">
     <label class="input-label" for="routeMode">추천 기준</label>
-    <select id="routeMode"><option value="coordinate">좌표 기반 순번 추천 (도로 엔진 불필요)</option><option value="road">실제 도로거리 기반 추천 (OSRM 필요)</option></select>
+    <select id="routeMode"><option value="coordinate">좌표 기반 순번 추천</option></select>
     <p class="dialog-footnote">좌표 기반 추천은 실제 도로거리나 통행 제한을 반영하지 않으며 지도에 직선을 그리지 않습니다.</p>
     <p class="dialog-footnote">마지막 배송지에서 종료하는 편도 경로입니다. 교통량, 상하차 시간 및 회차 간 이동은 포함하지 않습니다.</p>
     <button id="calculateRoute" type="button" class="primary-action full-width">추천 순번 계산</button>
