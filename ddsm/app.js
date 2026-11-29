@@ -1382,7 +1382,51 @@
 
 
   // Route recommendations are read-only until the driver explicitly applies.
-  let routeRun=0, routePlan=null, routeController=null;
+  let routeRun=0, routePlan=null, routeController=null, routeScope=null;
+  const ROUTE_CENTER_ADDRESS='충청북도 충주시 사직로 23-1';
+  function coordinateRoute(points){
+    const rad=Math.PI/180;
+    const distance=(a,b)=>{
+      const dLat=(b.lat-a.lat)*rad,dLng=(b.lng-a.lng)*rad;
+      const h=Math.sin(dLat/2)**2+Math.cos(a.lat*rad)*Math.cos(b.lat*rad)*Math.sin(dLng/2)**2;
+      return 6371000*2*Math.asin(Math.sqrt(Math.max(0,Math.min(1,h))));
+    };
+    const matrix=points.map(a=>points.map(b=>distance(a,b)));
+    const total=order=>order.slice(1).reduce((sum,v,i)=>sum+matrix[order[i]][v],0);
+    const original=points.map((_,i)=>i), order=[0], remaining=new Set(original.slice(1));
+    while(remaining.size){
+      const last=order[order.length-1];let best=-1;
+      for(const i of remaining)if(best<0||matrix[last][i]<matrix[last][best])best=i;
+      order.push(best);remaining.delete(best);
+    }
+    let bestOrder=total(order)<total(original)?order:original.slice();
+    // Open route: fixed origin, free final stop. Bounded 2-opt, no return to depot.
+    for(let pass=0;pass<12;pass++){
+      let gain=0, from=-1,to=-1;
+      for(let i=1;i<bestOrder.length-1;i++)for(let j=i+1;j<bestOrder.length;j++){
+        const a=bestOrder[i-1],b=bestOrder[i],c=bestOrder[j],d=bestOrder[j+1];
+        const delta=matrix[a][b]-matrix[a][c]+(d===undefined?0:matrix[c][d]-matrix[b][d]);
+        if(delta>gain+.01){gain=delta;from=i;to=j;}
+      }
+      if(from<0)break;
+      bestOrder.splice(from,to-from+1,...bestOrder.slice(from,to+1).reverse());
+    }
+    return {order:bestOrder,meters:total(bestOrder),original:total(original)};
+  }
+  function routeInputsDisabled(disabled){
+    for(const id of ['routeOrigin','routeMode','routeCustomAddress'])if($(id))$(id).disabled=disabled;
+  }
+  function routeOriginChanged(){
+    if($('routeCustomAddress'))$('routeCustomAddress').classList.toggle('hidden',$('routeOrigin').value!=='custom');
+    resetRoute();
+  }
+  async function routeAddress(address){
+    if(!address.trim())throw Error('출발지 주소를 입력하세요.');
+    const sdk=await window.DDSM_NaverMap.loadSdk();
+    const p=await window.DDSM_Address.resolve(sdk,address);
+    if(!p?.verified||!validCoordinates(p))throw Error('출발지 주소의 좌표를 확인하지 못했습니다. 주소를 수정하거나 현재 위치를 선택하세요.');
+    return {lat:p.lat,lng:p.lng};
+  }
   const routeSnapshot=()=>JSON.stringify(day());
   const routeKm=m=>Number.isFinite(m)?(m/1000).toFixed(1)+' km':'계산 불가';
   function routeCurrent(run){return run===routeRun&&$('routeDialog').open;}
@@ -1395,31 +1439,41 @@
   function resetRoute(){
     ++routeRun;routeController?.abort();routeController=null;routePlan=null;
     $('routeResults').replaceChildren();$('routeStatus').textContent='';
-    $('calculateRoute').disabled=false;$('routeOrigin').disabled=false;$('applyRoute').disabled=true;
+    $('calculateRoute').disabled=false;routeInputsDisabled(false);$('applyRoute').disabled=true;
   }
-  function showRouteDialog(){
+  function showRouteDialog(scope=null){
     if(!driverToken||syncedDate!==date||syncBlocked){toast('센터 연결 및 동기화가 필요합니다.');return;}
     if(scanWorkerActive||pendingScans.length||proofBusy){toast('스캔 처리 완료 후 추천 루트를 확인하세요.');return;}
-    if(!day().rounds.some(r=>r.stops.some(s=>s.status!=='done'))){toast('추천할 미완료 배송지가 없습니다.');return;}
-    resetRoute();openDriverDialog('routeDialog');
+    if(!day().rounds.some(r=>(scope===null||r.no===scope)&&r.stops.some(s=>s.status!=='done'))){toast('추천할 미완료 배송지가 없습니다.');return;}
+    routeScope=scope;
+    $('routeTitle').textContent=scope===null?'전체 회차 추천 루트':scope+'회차 루트 추천';
+    if($('routeMode'))$('routeMode').value='coordinate';
+    if($('routeOrigin').querySelector('option[value="center"]'))$('routeOrigin').value='center';
+    routeOriginChanged();openDriverDialog('routeDialog');
   }
   async function showRecommendedMap(el, plan, trigger){
-    if(!plan.path?.length)return;
+    if(!plan.ordered?.length)return;
     trigger.disabled=true;el.classList.remove('hidden');
     try{
       const maps=await window.DDSM_NaverMap.loadSdk();
       if(!el.isConnected||!$('routeDialog').open)return;
-      const first=plan.path[0];
+      const first=plan.origin||plan.path?.[0]||plan.ordered[0];
       const map=new maps.Map(el,{center:new maps.LatLng(first.lat,first.lng),zoom:12});
       const bounds=new maps.LatLngBounds();
-      const path=plan.path.map(p=>{const ll=new maps.LatLng(p.lat,p.lng);bounds.extend(ll);return ll;});
-      new maps.Polyline({map,path,strokeColor:'#1685ed',strokeWeight:5,strokeOpacity:.9});
+      if(plan.path?.length){
+        const path=plan.path.map(p=>{const ll=new maps.LatLng(p.lat,p.lng);bounds.extend(ll);return ll;});
+        new maps.Polyline({map,path,strokeColor:'#1685ed',strokeWeight:5,strokeOpacity:.9,strokeStyle:'shortdash'});
+      }
+      if(plan.origin){
+        const position=new maps.LatLng(plan.origin.lat,plan.origin.lng);bounds.extend(position);
+        new maps.Marker({map,position,title:'출발지'});
+      }
       plan.ordered.forEach((s,i)=>{
         const position=new maps.LatLng(s.lat,s.lng);bounds.extend(position);
         new maps.Marker({map,position,title:String(i+1)+'번',icon:{content:'<div style="background:#173451;color:white;border:2px solid white;border-radius:50%;width:28px;height:28px;display:grid;place-items:center;font-weight:800">'+(i+1)+'</div>',size:new maps.Size(28,28),anchor:new maps.Point(14,14)}});
       });
       map.fitBounds(bounds);
-      trigger.textContent='도로 지도 표시 중';
+      trigger.textContent=plan.path?.length?'도로 지도 표시 중':'추천 순번 지도 표시 중';
     }catch(e){el.classList.add('hidden');trigger.disabled=false;toast('추천 지도 표시 실패');}
   }
   function routeRoundCard(plan){
@@ -1427,34 +1481,34 @@
     card.append(node('h3','',plan.no+'회차 · '+plan.count+'곳'));
     if(plan.error){card.append(node('p','',plan.error));return card;}
     if(plan.skip){card.append(node('p','',plan.skip));return card;}
-    card.append(node('p','','기존 '+routeKm(plan.original)+' → 추천 '+routeKm(plan.meters)+(Number.isFinite(plan.original)?' · '+routeKm(Math.max(0,plan.original-plan.meters))+' 단축':'')));
+    card.append(node('p','',(plan.coordinate?'직선거리 추정 (실제 도로거리 아님) · ':'도로거리 · ')+'기존 '+routeKm(plan.original)+' → 추천 '+routeKm(plan.meters)+(Number.isFinite(plan.original)?' · '+routeKm(Math.max(0,plan.original-plan.meters))+' 단축':'')));
     const list=node('ol','');
     plan.ordered.forEach(s=>list.append(node('li','',(s.recipient||s.waybill)+' · '+(s.address||'좌표 지정 배송지'))));
     card.append(list);
-    if(plan.path?.length){
+    if(plan.ordered?.length){
       const mapEl=node('div','route-map hidden');
-      const btn=button('도로 지도 보기','secondary-action',()=>void showRecommendedMap(mapEl,plan,btn));
+      const btn=button(plan.path?.length?'도로 지도 보기':'추천 순번 지도 보기','secondary-action',()=>void showRecommendedMap(mapEl,plan,btn));
       card.append(btn,mapEl);
     }
     return card;
   }
   async function calculateRecommendedRoutes(){
-    resetRoute();const run=routeRun, token=driverToken, dayKey=date, originType=$('routeOrigin').value;
+    resetRoute();const run=routeRun, token=driverToken, dayKey=date, originType=$('routeOrigin').value, mode=$('routeMode')?.value||'road';
     if(!token||syncedDate!==date||syncBlocked||scanWorkerActive||pendingScans.length){$('routeStatus').textContent='센터 동기화 및 스캔 완료 후 다시 시도하세요.';return;}
     const controller=new AbortController();routeController=controller;
-    $('calculateRoute').disabled=true;$('routeOrigin').disabled=true;
-    const snapshot=routeSnapshot(), rounds=JSON.parse(snapshot).rounds.slice().sort((a,b)=>a.no-b.no);
+    $('calculateRoute').disabled=true;routeInputsDisabled(true);
+    const snapshot=routeSnapshot(), rounds=JSON.parse(snapshot).rounds.filter(r=>routeScope===null||r.no===routeScope).sort((a,b)=>a.no-b.no);
     const plans=[];
     try{
       $('routeStatus').textContent=originType==='gps'?'출발 위치를 확인하는 중…':'배송지 좌표를 확인하는 중…';
-      const origin=originType==='gps'?await routeGps():null;
+      const origin=originType==='gps'?await routeGps():originType==='center'?await routeAddress(ROUTE_CENTER_ADDRESS):originType==='custom'?await routeAddress($('routeCustomAddress').value):null;
       if(!routeCurrent(run))return;
       let sdk=null;
       for(const round of rounds){
         if(!routeCurrent(run)||token!==driverToken||dayKey!==date)return;
         const pending=round.stops.filter(s=>s.status!=='done');
         const plan={no:round.no,count:pending.length};plans.push(plan);
-        $('routeStatus').textContent=round.no+'회차 도로 경로 계산 중…';
+        $('routeStatus').textContent=round.no+'회차 '+(mode==='coordinate'?'좌표 기반 순번':'도로 경로')+' 계산 중…';
         try{
           if(!pending.length){plan.skip='미완료 배송지가 없습니다.';}
           else if(originType==='first'&&pending.length===1){plan.skip='배송지 1곳 · 순번 변경이 필요하지 않습니다.';}
@@ -1473,6 +1527,13 @@
             const missing=pending.filter(s=>!validCoordinates(s));
             if(missing.length)throw Error('위치 미확인 '+missing.length+'곳 · 지도에서 위치를 확인한 뒤 다시 계산하세요.');
             const points=origin?[origin,...pending]:pending;
+            plan.origin=origin||pending[0];
+            if(mode==='coordinate'){
+              if(points.length>300)throw Error('좌표 추천은 출발점 포함 300곳까지 지원합니다. 회차를 나눠 주세요.');
+              const result=coordinateRoute(points);
+              plan.ordered=origin?result.order.slice(1).map(i=>pending[i-1]):result.order.map(i=>pending[i]);
+              plan.original=result.original;plan.meters=result.meters;plan.coordinate=true;
+            }else{
             if(points.length>100)throw Error('도로 엔진은 출발점 포함 100곳까지 지원합니다. 회차를 나눠 주세요.');
             const response=await fetch(DRIVER_API_BASE+'recommend-route',{method:'POST',credentials:'omit',cache:'no-store',signal:controller.signal,headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({points:points.map(p=>({lat:p.lat,lng:p.lng}))})});
             const result=await response.json().catch(()=>null);
@@ -1482,6 +1543,7 @@
             if(!Array.isArray(order)||order.length!==points.length||order[0]!==0||new Set(order).size!==points.length||order.some(i=>!Number.isInteger(i)||i<0||i>=points.length)||!Number.isFinite(result.meters)||result.meters<0||!Array.isArray(result.path)||result.path.length<2||result.path.some(p=>!validCoordinates(p)))throw Error('도로 경로 응답 형식 오류');
             plan.ordered=(origin?order.slice(1).map(i=>pending[i-1]):order.map(i=>pending[i]));
             plan.original=result.original_meters;plan.meters=result.meters;plan.path=result.path;
+            }
           }
         }catch(e){if(!routeCurrent(run))return;plan.error=e.message||'경로 계산 실패';}
         if(routeCurrent(run))$('routeResults').append(routeRoundCard(plan));
@@ -1494,13 +1556,13 @@
       $('applyRoute').textContent=ready.length?'추천 '+ready.length+'회차 순번 적용':'추천 순번 적용';
       $('applyRoute').disabled=!ready.length;
     }catch(e){if(routeCurrent(run))$('routeStatus').textContent=e.message||'추천 경로 계산 실패';}
-    finally{if(routeCurrent(run)){$('calculateRoute').disabled=false;$('routeOrigin').disabled=false;}}
+    finally{if(routeCurrent(run)){$('calculateRoute').disabled=false;routeInputsDisabled(false);}}
   }
   async function applyRecommendedRoutes(){
     const plan=routePlan, run=routeRun;
     if(!plan||!routeCurrent(run)||!plan.plans.length)return;
     if(plan.snapshot!==routeSnapshot()||plan.token!==driverToken||plan.dayKey!==date||syncBlocked||syncedDate!==date||scanWorkerActive||pendingScans.length){$('routeStatus').textContent='배송 작업이 변경되었습니다. 다시 계산하세요.';$('applyRoute').disabled=true;return;}
-    $('applyRoute').disabled=true;$('calculateRoute').disabled=true;$('routeOrigin').disabled=true;
+    $('applyRoute').disabled=true;$('calculateRoute').disabled=true;routeInputsDisabled(true);
     try{
       if(syncPending)await flushDay();
       if(!routeCurrent(run))return;
@@ -1520,14 +1582,18 @@
       if(!persist()){backups.forEach(([r,old])=>{r.stops=old;});throw Error('추천 순번 저장 실패');}
       render();$('routeDialog').close();toast('추천 순번을 적용했습니다. 서버 저장 상태를 확인하세요.');
     }catch(e){if(routeCurrent(run)){$('routeStatus').textContent=e.message;$('applyRoute').disabled=true;}}
-    finally{if(routeCurrent(run)){$('calculateRoute').disabled=false;$('routeOrigin').disabled=false;}}
+    finally{if(routeCurrent(run)){$('calculateRoute').disabled=false;routeInputsDisabled(false);}}
   }
 
   function bind() {
-    $('recommendRoute').addEventListener('click',showRouteDialog);
+    $('recommendRoute').addEventListener('click',()=>showRouteDialog(null));
+    $('recommendRouteMap')?.addEventListener('click',()=>showRouteDialog(round().no));
+    $('recommendRouteList')?.addEventListener('click',()=>showRouteDialog(round().no));
     $('closeRoute').addEventListener('click',()=>$('routeDialog').close());
     $('routeDialog').addEventListener('close',()=>{resetRoute();resumeScan();});
-    $('routeOrigin').addEventListener('change',resetRoute);
+    $('routeOrigin').addEventListener('change',routeOriginChanged);
+    $('routeMode')?.addEventListener('change',resetRoute);
+    $('routeCustomAddress')?.addEventListener('input',resetRoute);
     $('calculateRoute').addEventListener('click',()=>void calculateRecommendedRoutes());
     $('applyRoute').addEventListener('click',()=>void applyRecommendedRoutes());
     $('myPhoneButton').addEventListener('click',()=>{if(!driverToken)openDriverDialog('centerSettingsDialog');else void manualSync();});
