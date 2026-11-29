@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DDSM 송장 바코드 생성기</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f2f8f7;color:#163043;font-family:system-ui,-apple-system,"Noto Sans KR",sans-serif}main{max-width:1050px;margin:auto;padding:24px 16px 40px}h1{margin:0 0 8px;font-size:25px}p{line-height:1.55;color:#526878}a{color:inherit}textarea{width:100%;min-height:180px;padding:14px;border:1px solid #b9cdca;border-radius:12px;font:16px/1.6 monospace;resize:vertical;background:#fff;color:#142a38}label{display:flex;align-items:center;gap:8px;margin:12px 0;font-size:14px}input[type=checkbox]{width:19px;height:19px;accent-color:#146d62}.actions{display:flex;flex-wrap:wrap;gap:8px}button{border:1px solid #b9cdca;border-radius:10px;min-height:44px;padding:0 16px;background:#fff;color:#163043;font:inherit;font-weight:700;cursor:pointer}button.primary{background:#146d62;color:#fff;border-color:#146d62}button:disabled{opacity:.45;cursor:default}#status{font-size:14px;white-space:pre-wrap}#errors{white-space:pre-wrap;color:#a52b25;overflow-wrap:anywhere;font-size:14px}#results{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,310px),1fr));gap:12px}.barcode{background:#fff;border:1px solid #d3dfdc;border-radius:10px;padding:12px 8px 10px;display:flex;flex-direction:column;align-items:center;break-inside:avoid;color:#000}.barcode svg{width:100%;max-width:380px;height:auto;display:block}.barcode .number{font:600 15px/1.4 monospace;letter-spacing:.5px}.barcode .caption{font-size:11px;color:#555;margin-top:4px}footer{margin-top:20px;color:#61757c;font-size:13px}
+@page{size:A4;margin:10mm}@media print{body{background:white}main{max-width:none;padding:0}.controls,footer{display:none!important}#results{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4mm}.barcode{border:1px solid #ccc;border-radius:0;padding:3mm 1mm}.barcode svg{width:100%;max-width:85mm;height:auto}.barcode .number{font-size:12pt}.barcode .caption{font-size:8pt}}
+</style>
+</head>
+<body><main>
+<section class="controls">
+<a href="./">← DDSM</a>
+<h1>송장 바코드 일괄 생성</h1>
+<p>엑셀에서 송장번호 열을 복사해 아래에 붙여넣으세요. 한 줄에 하나씩, 원래 순서대로 Code 128 바코드를 생성합니다.</p>
+<textarea id="input" aria-label="송장번호 목록" placeholder="9071-601-059350&#10;9071-601-059351&#10;9071-601-059352" spellcheck="false" autocomplete="off"></textarea>
+<label><input id="suffix" type="checkbox">13자리 송장에 수량 접미사 001 추가 (16자리)</label>
+<div class="actions"><button id="generate" class="primary">바코드 생성</button><button id="print" disabled>인쇄 / PDF 저장</button><button id="clear">초기화</button></div>
+<p id="status" role="status" aria-live="polite">송장번호를 입력하세요.</p><div id="errors" role="alert"></div>
+</section>
+<section id="results" aria-label="생성된 바코드"></section>
+<footer>STANCE. · 브라우저 내부에서만 변환하며 송장번호를 서버로 전송하지 않습니다.</footer>
+</main>
+<script>
+'use strict';
+const patterns='212222,222122,222221,121223,121322,131222,122213,122312,132212,221213,221312,231212,112232,122132,122231,113222,123122,123221,223211,221132,221231,213212,223112,312131,311222,321122,321221,312212,322112,322211,212123,212321,232121,111323,131123,131321,112313,132113,132311,211313,231113,231311,112133,112331,132131,113123,113321,133121,313121,211331,231131,213113,213311,213131,311123,311321,331121,312113,312311,332111,314111,221411,431111,111224,111422,121124,121421,141122,141221,112214,112412,122114,122411,142112,142211,241211,221114,413111,241112,134111,111242,121142,121241,114212,124112,124211,411212,421112,421211,212141,214121,412121,111143,111341,131141,114113,114311,411113,411311,113141,114131,311141,411131,211412,211214,211232,2331112'.split(',');
+function encode(digits){
+  if(!/^([0-9]{13}|[0-9]{16})$/.test(digits))throw Error('잘못된 송장번호');
+  const codes=digits.length%2?[104,digits.charCodeAt(0)-32,99]:[105];
+  for(let i=digits.length%2;i<digits.length;i+=2)codes.push(Number(digits.slice(i,i+2)));
+  const checksum=codes.reduce((sum,v,i)=>sum+v*(i||1),0)%103;
+  return [...codes,checksum,106];
+}
+const ns='http://www.w3.org/2000/svg';
+function svgFor(digits){
+  const codes=encode(digits);const quiet=12;let x=quiet;
+  const svg=document.createElementNS(ns,'svg');
+  const bars=document.createElementNS(ns,'path');let d='';
+  for(const code of codes){
+    [...patterns[code]].forEach((n,i)=>{const w=Number(n);if(i%2===0)d+='M'+x+' 0h'+w+'v52h-'+w+'z';x+=w;});
+  }
+  svg.setAttribute('viewBox','0 0 '+(x+quiet)+' 52');
+  svg.setAttribute('role','img');svg.setAttribute('aria-label',digits+' 바코드');
+  const bg=document.createElementNS(ns,'rect');bg.setAttribute('width',x+quiet);bg.setAttribute('height','52');bg.setAttribute('fill','#fff');
+  bars.setAttribute('d',d);bars.setAttribute('fill','#000');svg.append(bg,bars);return svg;
+}
+const $=id=>document.getElementById(id);
+function generate(){
+  const raw=$('input').value;const suffix=$('suffix').checked;
+  const rows=raw.split(/\r?\n|\t/);let good=0;const invalid=[];
+  const fragment=document.createDocumentFragment();
+  rows.forEach((cell,i)=>{
+    const value=cell.trim();if(!value||/^(송장번호|운송장번호|운송장 번호|송장 번호|waybill|tracking number)$/i.test(value))return;
+    let digits=value.replace(/[\uff10-\uff19]/g,c=>String(c.charCodeAt(0)-0xff10)).replace(/[\s-]/g,'');
+    if(!/^(?:[0-9]{13}|[0-9]{16})$/.test(digits)){invalid.push((i+1)+'번째 항목: '+value);return;}
+    if(suffix&&digits.length===13)digits+='001';
+    const item=document.createElement('article');item.className='barcode';
+    const number=document.createElement('div');number.className='number';number.textContent=digits.slice(0,4)+'-'+digits.slice(4,7)+'-'+digits.slice(7,13)+(digits.length===16?'-'+digits.slice(13):'');
+    const caption=document.createElement('div');caption.className='caption';caption.textContent=String(++good).padStart(3,'0');
+    item.append(svgFor(digits),number,caption);fragment.append(item);
+  });
+  $('results').replaceChildren(fragment);$('status').textContent='생성 '+good+'건 · 형식 오류 '+invalid.length+'건';$('errors').textContent=invalid.length?'제외된 항목:\n'+invalid.join('\n'):'';
+  $('print').disabled=good===0;
+}
+$('generate').addEventListener('click',generate);
+$('suffix').addEventListener('change',()=>{if($('results').children.length)generate();});
+$('print').addEventListener('click',()=>window.print());
+$('clear').addEventListener('click',()=>{$('input').value='';$('results').replaceChildren();$('errors').textContent='';$('status').textContent='송장번호를 입력하세요.';$('print').disabled=true;$('input').focus();});
+</script>
+</body></html>
