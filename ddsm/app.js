@@ -374,29 +374,39 @@
     link.href=url;link.download=filename;document.body.append(link);link.click();link.remove();
     setTimeout(()=>URL.revokeObjectURL(url),60000);
   }
-  function proofFilename(dayKey,id){return 'DDSM-'+dayKey+'-'+String(id).replace(/[^A-Za-z0-9_-]/g,'').slice(0,60)+'.jpg';}
+  function proofFilename(dayKey,id,kind='delivery'){return 'DDSM-'+dayKey+'-'+String(id).replace(/[^A-Za-z0-9_-]/g,'').slice(0,60)+(kind==='receipt'?'-receipt':'')+'.jpg';}
   function clearViewedProof(){
     ++viewProofSeq;viewedProof=null;
     if(viewedProofUrl)URL.revokeObjectURL(viewedProofUrl);viewedProofUrl='';
     $('proofViewImage').hidden=true;$('proofViewImage').removeAttribute('src');$('proofViewDownload').disabled=true;
   }
-  async function openViewedProof(stop){
+  async function openViewedProof(stop,kind='delivery'){
     const token=driverToken,dayKey=date;closeMapPopup();clearViewedProof();const seq=viewProofSeq;
     $('proofViewName').textContent=stop.recipient||stop.waybill;
-    $('proofViewStatus').textContent='사진 불러오는 중…';$('proofViewDialog').showModal();
+    $('proofViewTitle').textContent=kind==='receipt'?'영수증 사진':'배송 사진';$('proofViewImage').alt=$('proofViewTitle').textContent;
+    $('viewDelivery').onclick=()=>void openViewedProof(stop,'delivery');$('viewReceipt').onclick=()=>void openViewedProof(stop,'receipt');
+    $('proofViewStatus').textContent='사진 불러오는 중…';if(!$('proofViewDialog').open)$('proofViewDialog').showModal();
     try{
-      const query=new URLSearchParams({date:dayKey,stop_id:stop.id});
+      const query=new URLSearchParams({date:dayKey,stop_id:stop.id,kind});
       const res=await fetch(DRIVER_API_BASE+'delivery-proof?'+query,{credentials:'omit',cache:'no-store',headers:{Authorization:'Bearer '+token}});
-      if(!res.ok)throw Error(res.status===404?'등록된 배송 사진이 없습니다.':(await res.json().catch(()=>null))?.error||'사진 조회 실패');
+      if(!res.ok)throw Error(res.status===404?(kind==='receipt'?'등록된 영수증 사진이 없습니다.':'등록된 배송 사진이 없습니다.'):(await res.json().catch(()=>null))?.error||'사진 조회 실패');
       if(!/^image\/jpeg/i.test(res.headers.get('Content-Type')||''))throw Error('사진 응답 형식 오류');
       const blob=await res.blob();if(seq!==viewProofSeq||token!==driverToken)return;
-      viewedProof={blob,filename:proofFilename(dayKey,stop.id)};viewedProofUrl=URL.createObjectURL(blob);
+      viewedProof={blob,filename:proofFilename(dayKey,stop.id,kind)};viewedProofUrl=URL.createObjectURL(blob);
       $('proofViewImage').src=viewedProofUrl;$('proofViewImage').hidden=false;$('proofViewDownload').disabled=false;$('proofViewStatus').textContent='';
     }catch(e){if(seq===viewProofSeq)$('proofViewStatus').textContent=e.message;}
   }
   let proofTarget=null, proofBlob=null, proofUrl='', proofBusy=false, proofGeneration=0;
+  let receiptBlob=null,receiptUrl='',receiptGeneration=0,receiptPending=false;
+  function updateProofSave(){ $('proofSave').disabled=proofBusy||!proofBlob||receiptPending; }
+  function clearReceipt(){
+    ++receiptGeneration;receiptBlob=null;receiptPending=false;
+    if(receiptUrl)URL.revokeObjectURL(receiptUrl);receiptUrl='';
+    $('receiptPreview').hidden=true;$('receiptPreview').removeAttribute('src');$('receiptRemove').hidden=true;
+    $('receiptCamera').value='';$('receiptFile').value='';$('receiptStatus').textContent='영수증이 없으면 건너뛰세요.';updateProofSave();
+  }
   function clearProof(){
-    ++proofGeneration;proofTarget=null;proofBlob=null;
+    ++proofGeneration;proofTarget=null;proofBlob=null;clearReceipt();
     if(proofUrl)URL.revokeObjectURL(proofUrl);proofUrl='';
     $('proofPreview').hidden=true;$('proofPreview').removeAttribute('src');
     $('proofCamera').value='';$('proofFile').value='';$('proofSave').disabled=true;$('proofDeviceCopy').checked=false;
@@ -409,7 +419,7 @@
     $('proofStatus').textContent='배송 사진을 촬영하거나 선택하세요.';
     $('proofDialog').showModal();
   }
-  async function compressProof(file){
+  async function compressProof(file,receipt=false){
     if(!file||file.size>25*1024*1024)throw Error('25MB 이하 사진을 선택하세요.');
     const url=URL.createObjectURL(file);
     try{
@@ -417,13 +427,13 @@
       await new Promise((resolve,reject)=>{img.onload=resolve;img.onerror=()=>reject(Error('사진을 읽을 수 없습니다. JPEG 또는 PNG를 선택하세요.'));img.src=url;});
       const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d');
       if(!ctx||!img.naturalWidth||!img.naturalHeight)throw Error('사진 변환 실패');
-      for(const edge of [1280,960,640]){
+      for(const edge of (receipt?[1920,1600,1280,960]:[1280,960,640])){
         const scale=Math.min(1,edge/Math.max(img.naturalWidth,img.naturalHeight));
         canvas.width=Math.max(1,Math.round(img.naturalWidth*scale));canvas.height=Math.max(1,Math.round(img.naturalHeight*scale));
         ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);ctx.drawImage(img,0,0,canvas.width,canvas.height);
-        for(const quality of [.76,.62,.45]){
+        for(const quality of (receipt?[.88,.76,.62,.45]:[.76,.62,.45])){
           const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',quality));
-          if(blob&&blob.size<=300*1024)return blob;
+          if(blob&&blob.size<=(receipt?600:300)*1024)return blob;
         }
       }
       throw Error('사진 압축에 실패했습니다.');
@@ -438,20 +448,32 @@
       const blob=await compressProof(file);
       if(generation!==proofGeneration)return;
       proofBlob=blob;proofUrl=URL.createObjectURL(blob);$('proofPreview').src=proofUrl;$('proofPreview').hidden=false;
-      $('proofStatus').textContent='사진 준비 완료 · '+Math.ceil(blob.size/1024)+'KB';$('proofSave').disabled=false;
+      $('proofStatus').textContent='사진 준비 완료 · '+Math.ceil(blob.size/1024)+'KB';updateProofSave();
     }catch(e){if(generation===proofGeneration)$('proofStatus').textContent=e.message;}
   }
+  async function selectReceipt(file){
+    if(!file||proofBusy||!proofTarget)return;
+    clearReceipt();const generation=receiptGeneration;receiptPending=true;updateProofSave();
+    $('receiptRemove').hidden=false;$('receiptStatus').textContent='영수증 압축 중…';
+    try{
+      const blob=await compressProof(file,true);
+      if(generation!==receiptGeneration)return;
+      receiptBlob=blob;receiptUrl=URL.createObjectURL(blob);$('receiptPreview').src=receiptUrl;$('receiptPreview').hidden=false;
+      $('receiptStatus').textContent='영수증 준비 완료 · '+Math.ceil(blob.size/1024)+'KB';
+    }catch(e){if(generation===receiptGeneration)$('receiptStatus').textContent=e.message+' · 다시 선택하거나 제외하세요.';}
+    finally{if(generation===receiptGeneration){receiptPending=false;updateProofSave();}}
+  }
   async function saveProof(){
-    if(proofBusy||!proofBlob||!proofTarget)return;
+    if(proofBusy||!proofBlob||!proofTarget||receiptPending)return;
     const target=proofTarget;
     if(target.date!==date||target.token!==driverToken||target.epoch!==syncEpoch||syncedDate!==date||syncBlocked){$('proofStatus').textContent='연결이 변경되었습니다. 다시 열어 주세요.';return;}
     if(syncBusy||syncPending){$('proofStatus').textContent='기존 작업 동기화 중입니다. 잠시 후 다시 누르세요.';void flushDay();return;}
-    if($('proofDeviceCopy').checked){try{downloadProof(proofBlob,proofFilename(target.date,target.id));}catch(_){toast('기기 다운로드 요청 실패 · 서버 저장은 계속합니다.');}}
+    if($('proofDeviceCopy').checked){try{downloadProof(proofBlob,proofFilename(target.date,target.id));if(receiptBlob)downloadProof(receiptBlob,proofFilename(target.date,target.id,'receipt'));}catch(_){toast('기기 다운로드 요청 실패 · 서버 저장은 계속합니다.');}}
     proofBusy=true;
-    for(const id of ['proofSave','proofClose','proofTake','proofChoose'])$(id).disabled=true;
+    for(const id of ['proofSave','proofClose','proofTake','proofChoose','receiptTake','receiptChoose','receiptRemove'])$(id).disabled=true;
     $('proofStatus').textContent='사진 및 완료 상태 저장 중…';
     try{
-      const form=new FormData();form.append('date',target.date);form.append('round',String(target.round));form.append('stop_id',target.id);form.append('revision',String(serverRevision));form.append('photo',proofBlob,'delivery.jpg');
+      const form=new FormData();form.append('date',target.date);form.append('round',String(target.round));form.append('stop_id',target.id);form.append('revision',String(serverRevision));form.append('photo',proofBlob,'delivery.jpg');if(receiptBlob)form.append('receipt',receiptBlob,'receipt.jpg');
       const res=await fetch(DRIVER_API_BASE+'delivery-proof',{method:'POST',credentials:'omit',cache:'no-store',headers:{Authorization:'Bearer '+target.token},body:form});
       const body=await res.json().catch(()=>null);
       if(!res.ok||!body?.ok||!body.day)throw Error(body?.error||'사진 저장 실패 (HTTP '+res.status+')');
@@ -460,7 +482,7 @@
       try{localStorage.setItem(activeStorageKey(),JSON.stringify(data));}catch(_){}
       $('proofDialog').close();render();toast('사진 저장 및 배송완료');
     }catch(e){$('proofStatus').textContent=e.message+' · 필요하면 작업을 동기화한 뒤 다시 시도하세요.';}
-    finally{proofBusy=false;for(const id of ['proofClose','proofTake','proofChoose'])$(id).disabled=false;$('proofSave').disabled=!proofBlob;}
+    finally{proofBusy=false;for(const id of ['proofClose','proofTake','proofChoose','receiptTake','receiptChoose','receiptRemove'])$(id).disabled=false;updateProofSave();}
   }
   function bindProof(){
     $('proofViewClose').addEventListener('click',()=>$('proofViewDialog').close());
@@ -470,6 +492,10 @@
     $('proofTake').addEventListener('click',()=>$('proofCamera').click());
     $('proofChoose').addEventListener('click',()=>$('proofFile').click());
     for(const id of ['proofCamera','proofFile'])$(id).addEventListener('change',e=>{const file=e.target.files[0];e.target.value='';void selectProof(file);});
+    $('receiptTake').addEventListener('click',()=>$('receiptCamera').click());
+    $('receiptChoose').addEventListener('click',()=>$('receiptFile').click());
+    for(const id of ['receiptCamera','receiptFile'])$(id).addEventListener('change',e=>{const file=e.target.files[0];e.target.value='';void selectReceipt(file);});
+    $('receiptRemove').addEventListener('click',()=>{if(!proofBusy)clearReceipt();});
     $('proofSave').addEventListener('click',()=>void saveProof());
     $('proofClose').addEventListener('click',()=>{if(!proofBusy)$('proofDialog').close();});
     $('proofDialog').addEventListener('cancel',e=>{if(proofBusy)e.preventDefault();});

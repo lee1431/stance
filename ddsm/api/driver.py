@@ -297,6 +297,30 @@ def install_driver(app, connect, authenticated_user):
             completed_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
             PRIMARY KEY(user_id, delivery_date, stop_id)
         )""")
+        db.execute("""CREATE TABLE IF NOT EXISTS ddsm_delivery_receipts (
+            user_id INTEGER NOT NULL REFERENCES users(id),
+            delivery_date TEXT NOT NULL,
+            stop_id TEXT NOT NULL,
+            photo_jpeg BLOB NOT NULL,
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            PRIMARY KEY(user_id, delivery_date, stop_id)
+        )""")
+
+    def encode_proof(photo, limit, edge, quality):
+        raw = photo.stream.read(limit + 1)
+        if not raw or len(raw) > limit:
+            raise OverflowError("photo size")
+        with Image.open(io.BytesIO(raw)) as source:
+            if source.format != "JPEG" or source.width * source.height > 4_000_000:
+                raise ValueError("invalid JPEG")
+            image = ImageOps.exif_transpose(source).convert("RGB")
+            image.thumbnail((edge, edge))
+            for q in (quality, 65 if quality > 80 else 50, 45):
+                output = io.BytesIO()
+                image.save(output, format="JPEG", quality=q, optimize=True)
+                if output.tell() <= limit:
+                    return output.getvalue()
+        raise ValueError("oversize JPEG")
 
     @app.post("/ddsm/api/driver/delivery-proof")
     def driver_delivery_proof():
@@ -317,24 +341,12 @@ def install_driver(app, connect, authenticated_user):
         photo = request.files.get("photo")
         if not photo:
             return jsonify(ok=False, error="배송 사진이 필요합니다."), 400
-        raw = photo.stream.read(300 * 1024 + 1)
-        if not raw or len(raw) > 300 * 1024:
-            return jsonify(ok=False, error="사진은 300KB 이하로 압축하세요."), 413
+        receipt = request.files.get("receipt")
         try:
-            with Image.open(io.BytesIO(raw)) as source:
-                if source.format != "JPEG" or source.width * source.height > 4_000_000:
-                    raise ValueError("invalid JPEG")
-                image = ImageOps.exif_transpose(source).convert("RGB")
-                image.thumbnail((1280, 1280))
-                output = io.BytesIO()
-                image.save(output, format="JPEG", quality=75, optimize=True)
-                jpeg = output.getvalue()
-                if len(jpeg) > 300 * 1024:
-                    output = io.BytesIO()
-                    image.save(output, format="JPEG", quality=50, optimize=True)
-                    jpeg = output.getvalue()
-                if len(jpeg) > 300 * 1024:
-                    raise ValueError("oversize JPEG")
+            jpeg = encode_proof(photo, 300 * 1024, 1280, 75)
+            receipt_jpeg = encode_proof(receipt, 600 * 1024, 1920, 85) if receipt is not None else None
+        except OverflowError:
+            return jsonify(ok=False, error="배송 사진은 300KB, 영수증 사진은 600KB 이하로 압축하세요."), 413
         except (ValueError, OSError, UnidentifiedImageError, Image.DecompressionBombError):
             return jsonify(ok=False, error="유효한 압축 JPEG 사진이 필요합니다."), 400
         with closing(connect()) as db:
@@ -360,6 +372,11 @@ def install_driver(app, connect, authenticated_user):
                 VALUES(?,?,?,?,?,?) ON CONFLICT(user_id,delivery_date,stop_id) DO UPDATE SET
                 round_no=excluded.round_no,waybill=excluded.waybill,photo_jpeg=excluded.photo_jpeg,
                 completed_at=CURRENT_TIMESTAMP""", (user["id"], target, stop_id, round_no, stop["waybill"], jpeg))
+            if receipt_jpeg is not None:
+                db.execute("""INSERT INTO ddsm_delivery_receipts(user_id, delivery_date, stop_id, photo_jpeg)
+                    VALUES(?,?,?,?) ON CONFLICT(user_id,delivery_date,stop_id) DO UPDATE SET
+                    photo_jpeg=excluded.photo_jpeg,created_at=CURRENT_TIMESTAMP""",
+                    (user["id"], target, stop_id, receipt_jpeg))
             db.execute("UPDATE ddsm_driver_days SET revision=?,day_json=?,updated_at=CURRENT_TIMESTAMP WHERE user_id=? AND delivery_date=?",
                        (revision + 1, json.dumps(day, ensure_ascii=False, separators=(",", ":")), user["id"], target))
             db.commit()
@@ -373,12 +390,16 @@ def install_driver(app, connect, authenticated_user):
         target, stop_id = request.args.get("date", ""), request.args.get("stop_id", "")
         if not valid_date(target) or not re.fullmatch(r"[A-Za-z0-9_-]{1,100}", stop_id):
             return jsonify(ok=False, error="배송 정보 형식 오류"), 400
+        kind = request.args.get("kind", "delivery")
+        if kind not in ("delivery", "receipt"):
+            return jsonify(ok=False, error="사진 종류 오류"), 400
+        table = "ddsm_delivery_receipts" if kind == "receipt" else "ddsm_delivery_proofs"
         with closing(connect()) as db:
             ensure_proofs(db)
-            row = db.execute("SELECT photo_jpeg FROM ddsm_delivery_proofs WHERE user_id=? AND delivery_date=? AND stop_id=?",
+            row = db.execute(f"SELECT photo_jpeg FROM {table} WHERE user_id=? AND delivery_date=? AND stop_id=?",
                              (user["id"], target, stop_id)).fetchone()
         if not row:
-            return jsonify(ok=False, error="저장된 배송 사진이 없습니다."), 404
+            return jsonify(ok=False, error="저장된 영수증 사진이 없습니다." if kind == "receipt" else "저장된 배송 사진이 없습니다."), 404
         response = send_file(io.BytesIO(row["photo_jpeg"]), mimetype="image/jpeg", max_age=0)
         response.headers["Cache-Control"] = "private, no-store"
         return response
