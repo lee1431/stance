@@ -430,8 +430,12 @@ class DDSMApiTest(unittest.TestCase):
         })
         self.assertEqual(rows[1]["raw"]["주소"], "충주시 지번동 13")
         self.assertEqual(rows[1]["raw"]["착불유무"], "선불")
-        self.assertNotIn("비공개 상품명", str(rows))
-        self.assertNotIn("01012341234", str(rows))
+        customer_fields = [row["raw"] for row in rows]
+        self.assertNotIn("비공개 상품명", str(customer_fields))
+        self.assertNotIn("01012341234", str(customer_fields))
+        # Admin delivery details intentionally retain the original spreadsheet fields.
+        self.assertEqual(rows[0]["source_raw"]["품명"], "비공개 상품명")
+        self.assertEqual(rows[0]["source_raw"]["발송인 전화번호"], "01012341234")
 
 
 if __name__ == "__main__":
