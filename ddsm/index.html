@@ -13,7 +13,7 @@
   <script src="delivery-map.js?v=13-pale-completed" defer></script>
   <script src="waybill.js?v=2-normalized" defer></script>
   <script src="center-link.js?v=3-code" defer></script>
-  <script src="app.js?v=44-overlap-groups" defer></script>
+  <script src="app.js?v=46-delivery-sms" defer></script>
   <script src="theme.js?v=1" defer></script>
   <script src="motion.js?v=1" defer></script>
 </head>
@@ -142,20 +142,49 @@
   <dialog id="proofDialog" class="sheet-dialog" aria-labelledby="proofTitle">
     <div class="dialog-head"><h2 id="proofTitle">배송완료</h2><button id="proofClose" class="close-button" type="button" aria-label="닫기">✕</button></div>
     <p id="proofRecipient" class="dialog-description"></p>
-    <button id="proofTake" class="primary-action full-width" type="button">📷 사진 찍기</button>
+    <button id="proofTake" class="primary-action full-width" type="button">📷 배송 사진 찍기</button>
     <input id="proofCamera" type="file" accept="image/*" capture="environment" hidden>
     <button id="proofChoose" class="secondary-action" type="button" style="width:100%;margin-top:8px">사진 파일 업로드</button>
     <input id="proofFile" type="file" accept="image/*" hidden>
     <img id="proofPreview" alt="배송 사진 미리보기" hidden style="width:100%;max-height:40vh;object-fit:contain;margin:12px 0">
     <p id="proofStatus" class="dialog-footnote" role="status">배송 사진을 촬영하거나 선택하세요.</p>
+    <fieldset style="margin:12px 0;padding:12px;border:1px solid currentColor;border-radius:10px">
+      <legend>영수증 사진 (선택)</legend>
+      <button id="receiptTake" class="secondary-action" type="button" style="width:100%">영수증 사진 찍기</button>
+      <input id="receiptCamera" type="file" accept="image/*" capture="environment" hidden>
+      <button id="receiptChoose" class="secondary-action" type="button" style="width:100%;margin-top:8px">영수증 파일 업로드</button>
+      <input id="receiptFile" type="file" accept="image/*" hidden>
+      <img id="receiptPreview" alt="영수증 미리보기" hidden style="width:100%;max-height:40vh;object-fit:contain;margin:8px 0">
+      <button id="receiptRemove" class="secondary-action" type="button" hidden>영수증 제외</button>
+      <p id="receiptStatus" class="dialog-footnote" role="status">영수증이 없으면 건너뛰세요.</p>
+    </fieldset>
     <label style="display:flex;align-items:center;gap:8px;margin:10px 0"><input id="proofDeviceCopy" type="checkbox"> 기기에도 사진 파일 저장 (다운로드)</label>
     <button id="proofSave" class="primary-action full-width" type="button" disabled>사진 저장 및 배송완료</button>
   </dialog>
   <dialog id="proofViewDialog" class="sheet-dialog" aria-labelledby="proofViewTitle">
     <div class="dialog-head"><h2 id="proofViewTitle">배송 사진</h2><button id="proofViewClose" class="close-button" type="button" aria-label="닫기">✕</button></div>
     <p id="proofViewName" class="dialog-description"></p><p id="proofViewStatus" role="status"></p>
+    <div style="display:flex;gap:8px;margin:8px 0"><button id="viewDelivery" class="secondary-action" type="button">배송 사진</button><button id="viewReceipt" class="secondary-action" type="button">영수증 사진</button></div>
     <img id="proofViewImage" alt="배송완료 사진" hidden style="width:100%;max-height:58vh;object-fit:contain">
-    <button id="proofViewDownload" class="primary-action full-width" type="button" disabled>기기에 저장</button>
+    <button id="proofViewDownload" class="primary-action full-width" type="button" disabled>기기에 저장</button><button id="proofViewSms" class="secondary-action full-width" type="button" hidden>고객 문자 안내</button>
+  </dialog>
+  <dialog id="deliverySmsDialog" class="sheet-dialog" aria-labelledby="deliverySmsTitle">
+    <div class="dialog-head"><h2 id="deliverySmsTitle">고객 문자 안내</h2><button id="smsClose" class="close-button" type="button" aria-label="닫기">✕</button></div>
+    <p id="smsRecipient" class="dialog-description"></p>
+    <label class="input-label" for="smsPhone">고객 전화번호</label><input id="smsPhone" type="tel" autocomplete="off" maxlength="25" placeholder="고객 연락처">
+    <label class="input-label" for="smsType">안내 유형</label><select id="smsType"><option value="delivery">배송완료 안내</option><option value="payment">배송완료 및 입금 요청</option></select>
+    <fieldset id="smsPaymentFields" hidden style="margin:10px 0;padding:8px;border:1px solid currentColor;border-radius:8px">
+      <legend>입금 요청 정보</legend>
+      <label class="input-label" for="smsAmount">요청 금액 (원)</label><input id="smsAmount" inputmode="numeric" type="text" maxlength="12" placeholder="금액 직접 입력">
+      <label class="input-label" for="smsBank">은행명</label><input id="smsBank" maxlength="30" autocomplete="off">
+      <label class="input-label" for="smsAccount">계좌번호</label><input id="smsAccount" maxlength="40" autocomplete="off">
+      <label class="input-label" for="smsHolder">예금주</label><input id="smsHolder" maxlength="40" autocomplete="off">
+    </fieldset>
+    <label class="input-label" for="smsText">문자 내용 (수정 가능)</label><textarea id="smsText" rows="8" style="width:100%"></textarea>
+    <div style="display:flex;gap:8px;margin:8px 0"><button id="smsCopy" class="secondary-action" type="button" style="flex:1">내용 복사</button><button id="smsOpen" class="primary-action" type="button" style="flex:1">문자 앱 열기</button></div>
+    <div style="display:flex;gap:8px;margin:8px 0"><button id="smsPhotoDownload" class="secondary-action" type="button" style="flex:1">배송 사진 저장</button><button id="smsPhotoShare" class="secondary-action" type="button" style="flex:1">사진 공유</button></div>
+    <p id="smsStatus" class="dialog-footnote" role="status">문자 앱에서 사진을 첨부하고 발송하세요. 실제 발송은 자동 확인되지 않습니다.</p>
+    <button id="smsSkip" class="secondary-action full-width" type="button">닫기 / 발송 건너뛰기</button>
   </dialog>
   <dialog id="editDialog" class="sheet-dialog" aria-labelledby="editTitle">
     <form id="editForm">

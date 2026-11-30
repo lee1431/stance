@@ -374,29 +374,40 @@
     link.href=url;link.download=filename;document.body.append(link);link.click();link.remove();
     setTimeout(()=>URL.revokeObjectURL(url),60000);
   }
-  function proofFilename(dayKey,id){return 'DDSM-'+dayKey+'-'+String(id).replace(/[^A-Za-z0-9_-]/g,'').slice(0,60)+'.jpg';}
+  function proofFilename(dayKey,id,kind='delivery'){return 'DDSM-'+dayKey+'-'+String(id).replace(/[^A-Za-z0-9_-]/g,'').slice(0,60)+(kind==='receipt'?'-receipt':'')+'.jpg';}
   function clearViewedProof(){
     ++viewProofSeq;viewedProof=null;
     if(viewedProofUrl)URL.revokeObjectURL(viewedProofUrl);viewedProofUrl='';
-    $('proofViewImage').hidden=true;$('proofViewImage').removeAttribute('src');$('proofViewDownload').disabled=true;
+    $('proofViewImage').hidden=true;$('proofViewImage').removeAttribute('src');$('proofViewDownload').disabled=true;$('proofViewSms').hidden=true;$('proofViewSms').onclick=null;
   }
-  async function openViewedProof(stop){
+  async function openViewedProof(stop,kind='delivery'){
     const token=driverToken,dayKey=date;closeMapPopup();clearViewedProof();const seq=viewProofSeq;
     $('proofViewName').textContent=stop.recipient||stop.waybill;
-    $('proofViewStatus').textContent='사진 불러오는 중…';$('proofViewDialog').showModal();
+    $('proofViewTitle').textContent=kind==='receipt'?'영수증 사진':'배송 사진';$('proofViewImage').alt=$('proofViewTitle').textContent;
+    $('viewDelivery').onclick=()=>void openViewedProof(stop,'delivery');$('viewReceipt').onclick=()=>void openViewedProof(stop,'receipt');
+    $('proofViewStatus').textContent='사진 불러오는 중…';if(!$('proofViewDialog').open)$('proofViewDialog').showModal();
     try{
-      const query=new URLSearchParams({date:dayKey,stop_id:stop.id});
+      const query=new URLSearchParams({date:dayKey,stop_id:stop.id,kind});
       const res=await fetch(DRIVER_API_BASE+'delivery-proof?'+query,{credentials:'omit',cache:'no-store',headers:{Authorization:'Bearer '+token}});
-      if(!res.ok)throw Error(res.status===404?'등록된 배송 사진이 없습니다.':(await res.json().catch(()=>null))?.error||'사진 조회 실패');
+      if(!res.ok)throw Error(res.status===404?(kind==='receipt'?'등록된 영수증 사진이 없습니다.':'등록된 배송 사진이 없습니다.'):(await res.json().catch(()=>null))?.error||'사진 조회 실패');
       if(!/^image\/jpeg/i.test(res.headers.get('Content-Type')||''))throw Error('사진 응답 형식 오류');
       const blob=await res.blob();if(seq!==viewProofSeq||token!==driverToken)return;
-      viewedProof={blob,filename:proofFilename(dayKey,stop.id)};viewedProofUrl=URL.createObjectURL(blob);
+      viewedProof={blob,filename:proofFilename(dayKey,stop.id,kind)};viewedProofUrl=URL.createObjectURL(blob);
       $('proofViewImage').src=viewedProofUrl;$('proofViewImage').hidden=false;$('proofViewDownload').disabled=false;$('proofViewStatus').textContent='';
+      if(kind==='delivery'){$('proofViewSms').hidden=false;$('proofViewSms').onclick=()=>{if(!viewedProof||token!==driverToken)return;const photo=viewedProof.blob;$('proofViewDialog').close();openDeliverySms(stop,photo,dayKey);};}
     }catch(e){if(seq===viewProofSeq)$('proofViewStatus').textContent=e.message;}
   }
   let proofTarget=null, proofBlob=null, proofUrl='', proofBusy=false, proofGeneration=0;
+  let receiptBlob=null,receiptUrl='',receiptGeneration=0,receiptPending=false;
+  function updateProofSave(){ $('proofSave').disabled=proofBusy||!proofBlob||receiptPending; }
+  function clearReceipt(){
+    ++receiptGeneration;receiptBlob=null;receiptPending=false;
+    if(receiptUrl)URL.revokeObjectURL(receiptUrl);receiptUrl='';
+    $('receiptPreview').hidden=true;$('receiptPreview').removeAttribute('src');$('receiptRemove').hidden=true;
+    $('receiptCamera').value='';$('receiptFile').value='';$('receiptStatus').textContent='영수증이 없으면 건너뛰세요.';updateProofSave();
+  }
   function clearProof(){
-    ++proofGeneration;proofTarget=null;proofBlob=null;
+    ++proofGeneration;proofTarget=null;proofBlob=null;clearReceipt();
     if(proofUrl)URL.revokeObjectURL(proofUrl);proofUrl='';
     $('proofPreview').hidden=true;$('proofPreview').removeAttribute('src');
     $('proofCamera').value='';$('proofFile').value='';$('proofSave').disabled=true;$('proofDeviceCopy').checked=false;
@@ -409,7 +420,7 @@
     $('proofStatus').textContent='배송 사진을 촬영하거나 선택하세요.';
     $('proofDialog').showModal();
   }
-  async function compressProof(file){
+  async function compressProof(file,receipt=false){
     if(!file||file.size>25*1024*1024)throw Error('25MB 이하 사진을 선택하세요.');
     const url=URL.createObjectURL(file);
     try{
@@ -417,13 +428,13 @@
       await new Promise((resolve,reject)=>{img.onload=resolve;img.onerror=()=>reject(Error('사진을 읽을 수 없습니다. JPEG 또는 PNG를 선택하세요.'));img.src=url;});
       const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d');
       if(!ctx||!img.naturalWidth||!img.naturalHeight)throw Error('사진 변환 실패');
-      for(const edge of [1280,960,640]){
+      for(const edge of (receipt?[1920,1600,1280,960]:[1280,960,640])){
         const scale=Math.min(1,edge/Math.max(img.naturalWidth,img.naturalHeight));
         canvas.width=Math.max(1,Math.round(img.naturalWidth*scale));canvas.height=Math.max(1,Math.round(img.naturalHeight*scale));
         ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);ctx.drawImage(img,0,0,canvas.width,canvas.height);
-        for(const quality of [.76,.62,.45]){
+        for(const quality of (receipt?[.88,.76,.62,.45]:[.76,.62,.45])){
           const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',quality));
-          if(blob&&blob.size<=300*1024)return blob;
+          if(blob&&blob.size<=(receipt?600:300)*1024)return blob;
         }
       }
       throw Error('사진 압축에 실패했습니다.');
@@ -438,31 +449,116 @@
       const blob=await compressProof(file);
       if(generation!==proofGeneration)return;
       proofBlob=blob;proofUrl=URL.createObjectURL(blob);$('proofPreview').src=proofUrl;$('proofPreview').hidden=false;
-      $('proofStatus').textContent='사진 준비 완료 · '+Math.ceil(blob.size/1024)+'KB';$('proofSave').disabled=false;
+      $('proofStatus').textContent='사진 준비 완료 · '+Math.ceil(blob.size/1024)+'KB';updateProofSave();
     }catch(e){if(generation===proofGeneration)$('proofStatus').textContent=e.message;}
   }
+  async function selectReceipt(file){
+    if(!file||proofBusy||!proofTarget)return;
+    clearReceipt();const generation=receiptGeneration;receiptPending=true;updateProofSave();
+    $('receiptRemove').hidden=false;$('receiptStatus').textContent='영수증 압축 중…';
+    try{
+      const blob=await compressProof(file,true);
+      if(generation!==receiptGeneration)return;
+      receiptBlob=blob;receiptUrl=URL.createObjectURL(blob);$('receiptPreview').src=receiptUrl;$('receiptPreview').hidden=false;
+      $('receiptStatus').textContent='영수증 준비 완료 · '+Math.ceil(blob.size/1024)+'KB';
+    }catch(e){if(generation===receiptGeneration)$('receiptStatus').textContent=e.message+' · 다시 선택하거나 제외하세요.';}
+    finally{if(generation===receiptGeneration){receiptPending=false;updateProofSave();}}
+  }
   async function saveProof(){
-    if(proofBusy||!proofBlob||!proofTarget)return;
+    if(proofBusy||!proofBlob||!proofTarget||receiptPending)return;
     const target=proofTarget;
     if(target.date!==date||target.token!==driverToken||target.epoch!==syncEpoch||syncedDate!==date||syncBlocked){$('proofStatus').textContent='연결이 변경되었습니다. 다시 열어 주세요.';return;}
     if(syncBusy||syncPending){$('proofStatus').textContent='기존 작업 동기화 중입니다. 잠시 후 다시 누르세요.';void flushDay();return;}
-    if($('proofDeviceCopy').checked){try{downloadProof(proofBlob,proofFilename(target.date,target.id));}catch(_){toast('기기 다운로드 요청 실패 · 서버 저장은 계속합니다.');}}
+    if($('proofDeviceCopy').checked){try{downloadProof(proofBlob,proofFilename(target.date,target.id));if(receiptBlob)downloadProof(receiptBlob,proofFilename(target.date,target.id,'receipt'));}catch(_){toast('기기 다운로드 요청 실패 · 서버 저장은 계속합니다.');}}
     proofBusy=true;
-    for(const id of ['proofSave','proofClose','proofTake','proofChoose'])$(id).disabled=true;
+    for(const id of ['proofSave','proofClose','proofTake','proofChoose','receiptTake','receiptChoose','receiptRemove'])$(id).disabled=true;
     $('proofStatus').textContent='사진 및 완료 상태 저장 중…';
     try{
-      const form=new FormData();form.append('date',target.date);form.append('round',String(target.round));form.append('stop_id',target.id);form.append('revision',String(serverRevision));form.append('photo',proofBlob,'delivery.jpg');
+      const form=new FormData();form.append('date',target.date);form.append('round',String(target.round));form.append('stop_id',target.id);form.append('revision',String(serverRevision));form.append('photo',proofBlob,'delivery.jpg');if(receiptBlob)form.append('receipt',receiptBlob,'receipt.jpg');
       const res=await fetch(DRIVER_API_BASE+'delivery-proof',{method:'POST',credentials:'omit',cache:'no-store',headers:{Authorization:'Bearer '+target.token},body:form});
       const body=await res.json().catch(()=>null);
       if(!res.ok||!body?.ok||!body.day)throw Error(body?.error||'사진 저장 실패 (HTTP '+res.status+')');
       if(target.epoch!==syncEpoch||target.token!==driverToken||date!==target.date)return;
       serverRevision=body.revision;data.days[target.date]=body.day;
       try{localStorage.setItem(activeStorageKey(),JSON.stringify(data));}catch(_){}
+      const completedStop=body.day.rounds.flatMap(r=>r.stops).find(s=>s.id===target.id),completedPhoto=proofBlob;
       $('proofDialog').close();render();toast('사진 저장 및 배송완료');
+      if(completedStop){try{openDeliverySms(completedStop,completedPhoto,target.date);}catch(_){toast('배송완료 저장됨 · 문자 안내 화면을 다시 열어 주세요.');}}
     }catch(e){$('proofStatus').textContent=e.message+' · 필요하면 작업을 동기화한 뒤 다시 시도하세요.';}
-    finally{proofBusy=false;for(const id of ['proofClose','proofTake','proofChoose'])$(id).disabled=false;$('proofSave').disabled=!proofBlob;}
+    finally{proofBusy=false;for(const id of ['proofClose','proofTake','proofChoose','receiptTake','receiptChoose','receiptRemove'])$(id).disabled=false;updateProofSave();}
+  }
+  let smsPhoto=null,smsFileName='',smsToken='';
+  function resetDeliverySms(){
+    smsPhoto=null;smsFileName='';smsToken='';
+    for(const id of ['smsPhone','smsAmount','smsBank','smsAccount','smsHolder','smsText'])$(id).value='';
+    $('smsRecipient').textContent='';$('smsType').value='delivery';$('smsPaymentFields').hidden=true;
+  }
+  function smsPhoneNumber(){
+    const raw=$('smsPhone').value.trim();
+    if(!/^[+0-9\s().-]+$/.test(raw))return '';
+    const n=raw.replace(/[\s().-]/g,'');
+    return /^\+?[0-9]{8,15}$/.test(n)?n:'';
+  }
+  function smsPaymentReady(){
+    if($('smsType').value!=='payment')return true;
+    const amount=$('smsAmount').value.replace(/[,\s]/g,'');
+    return /^[0-9]{1,10}$/.test(amount)&&Number(amount)>0&&['smsBank','smsAccount','smsHolder'].every(id=>$(id).value.trim());
+  }
+  function updateSmsText(){
+    const payment=$('smsType').value==='payment';
+    $('smsPaymentFields').hidden=!payment;
+    const amount=$('smsAmount').value.replace(/[,\s]/g,'');
+    const val=id=>$(id).value.trim();
+    let text='안녕하세요. 택배 배송기사입니다.\n\n금일 물품 배송을 완료하였습니다.';
+    if(payment)text+='\n\n입금 요청 금액: '+(/^[0-9]{1,10}$/.test(amount)&&Number(amount)>0?Number(amount).toLocaleString('ko-KR'):'[금액]')+'원\n입금은행: '+(val('smsBank')||'[은행명]')+'\n계좌번호: '+(val('smsAccount')||'[계좌번호]')+'\n예금주: '+(val('smsHolder')||'[예금주]')+'\n\n확인 후 입금 부탁드립니다.';
+    $('smsText').value=text+'\n\n감사합니다.';
+  }
+  function openDeliverySms(stop,blob,dayKey){
+    resetDeliverySms();smsPhoto=blob;smsFileName=proofFilename(dayKey,stop.id);smsToken=driverToken;
+    $('smsRecipient').textContent=stop.recipient||stop.waybill;
+    $('smsPhone').value=stop.phone||'';updateSmsText();
+    $('smsStatus').textContent='문자 앱에서 배송 사진을 첨부하고 발송하세요. 실제 발송은 자동 확인되지 않습니다.';
+    $('smsPhotoDownload').disabled=!blob;$('smsPhotoShare').disabled=!blob;
+    if(!$('deliverySmsDialog').open)$('deliverySmsDialog').showModal();
+  }
+  function validateSmsText(){
+    if(!smsToken||smsToken!==driverToken)return false;
+    if(!smsPaymentReady()){$('smsStatus').textContent='입금 요청 금액, 은행, 계좌번호, 예금주를 입력하세요.';return false;}
+    if(!$('smsText').value.trim()){$('smsStatus').textContent='문자 내용을 입력하세요.';return false;}
+    return true;
+  }
+  async function copySms(){
+    if(!validateSmsText())return;
+    const field=$('smsText');
+    try{if(!navigator.clipboard?.writeText)throw Error('clipboard');await navigator.clipboard.writeText(field.value);$('smsStatus').textContent='문자 내용 복사 완료';}
+    catch(_){field.focus();field.select();try{if(document.execCommand('copy')){$('smsStatus').textContent='문자 내용 복사 완료';return;}}catch(_){}$('smsStatus').textContent='선택된 문장을 직접 복사하세요.';}
+  }
+  function openSmsApp(){
+    if(!validateSmsText())return;
+    const phone=smsPhoneNumber();if(!phone){$('smsStatus').textContent='고객 전화번호를 확인하세요.';return;}
+    const ios=/iPhone|iPad|iPod/i.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+    $('smsStatus').textContent=ios?'문자 앱에서 복사한 내용을 붙여넣고 사진을 첨부하세요.':'문자 앱에서 내용과 수신번호를 확인하고 사진을 첨부하세요.';
+    location.href='sms:'+phone+(ios?'':'?body='+encodeURIComponent($('smsText').value));
+  }
+  async function shareSmsPhoto(){
+    if(!smsPhoto||smsToken!==driverToken)return;
+    const file=new File([smsPhoto],smsFileName,{type:'image/jpeg'});
+    const data={files:[file]};
+    try{if(navigator.canShare?.(data)&&navigator.share){await navigator.share(data);$('smsStatus').textContent='공유 화면을 사용했습니다. 문자 발송 여부는 직접 확인하세요.';return;}}
+    catch(e){if(e.name==='AbortError')return;}
+    $('smsStatus').textContent='사진 공유를 지원하지 않습니다. 배송 사진 저장 후 문자 앱에서 첨부하세요.';
+  }
+  function bindDeliverySms(){
+    for(const id of ['smsClose','smsSkip'])$(id).addEventListener('click',()=>$('deliverySmsDialog').close());
+    $('deliverySmsDialog').addEventListener('close',resetDeliverySms);
+    $('smsType').addEventListener('change',updateSmsText);
+    for(const id of ['smsAmount','smsBank','smsAccount','smsHolder'])$(id).addEventListener('input',updateSmsText);
+    $('smsCopy').addEventListener('click',()=>void copySms());$('smsOpen').addEventListener('click',openSmsApp);
+    $('smsPhotoDownload').addEventListener('click',()=>{if(smsPhoto&&smsToken===driverToken)downloadProof(smsPhoto,smsFileName);});
+    $('smsPhotoShare').addEventListener('click',()=>void shareSmsPhoto());
   }
   function bindProof(){
+    bindDeliverySms();
     $('proofViewClose').addEventListener('click',()=>$('proofViewDialog').close());
     $('proofViewDialog').addEventListener('close',clearViewedProof);
     $('proofViewDownload').addEventListener('click',()=>{if(viewedProof)downloadProof(viewedProof.blob,viewedProof.filename);});
@@ -470,6 +566,10 @@
     $('proofTake').addEventListener('click',()=>$('proofCamera').click());
     $('proofChoose').addEventListener('click',()=>$('proofFile').click());
     for(const id of ['proofCamera','proofFile'])$(id).addEventListener('change',e=>{const file=e.target.files[0];e.target.value='';void selectProof(file);});
+    $('receiptTake').addEventListener('click',()=>$('receiptCamera').click());
+    $('receiptChoose').addEventListener('click',()=>$('receiptFile').click());
+    for(const id of ['receiptCamera','receiptFile'])$(id).addEventListener('change',e=>{const file=e.target.files[0];e.target.value='';void selectReceipt(file);});
+    $('receiptRemove').addEventListener('click',()=>{if(!proofBusy)clearReceipt();});
     $('proofSave').addEventListener('click',()=>void saveProof());
     $('proofClose').addEventListener('click',()=>{if(!proofBusy)$('proofDialog').close();});
     $('proofDialog').addEventListener('cancel',e=>{if(proofBusy)e.preventDefault();});

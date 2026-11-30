@@ -365,16 +365,17 @@
     ++adminProofSeq;if(adminProofUrl)URL.revokeObjectURL(adminProofUrl);adminProofUrl='';
     $('adminProofImage').hidden=true;$('adminProofImage').removeAttribute('src');$('adminProofDownload').disabled=true;
   }
-  async function viewAdminProof(row,dayKey){
+  async function viewAdminProof(row,dayKey,kind='delivery'){
     const token=authToken;clearAdminProof();const seq=adminProofSeq;
+    say('adminProofTitle',kind==='receipt'?'영수증 사진':'배송 사진');$('adminProofImage').alt=kind==='receipt'?'영수증 사진':'배송 사진';
     say('adminProofInfo',(row.recipient||row.waybill)+' · 사진 조회 중…');$('adminProofDialog').showModal();
     try{
-      const query=new URLSearchParams({date:dayKey,user_id:String(row.user_id),stop_id:row.stop_id});
+      const query=new URLSearchParams({date:dayKey,user_id:String(row.user_id),stop_id:row.stop_id,kind});
       const res=await fetch(API_BASE+'admin/delivery-proof?'+query,{credentials:'omit',cache:'no-store',headers:{Authorization:'Bearer '+token}});
       if(!res.ok)throw Error((await res.json().catch(()=>null))?.error||'사진 조회 실패');
       if(!/^image\/jpeg/i.test(res.headers.get('Content-Type')||''))throw Error('사진 응답 형식 오류');
       const blob=await res.blob();if(seq!==adminProofSeq||token!==authToken)return;
-      adminProofUrl=URL.createObjectURL(blob);adminProofFile='DDSM-'+dayKey+'-'+String(row.stop_id).replace(/[^A-Za-z0-9_-]/g,'')+'.jpg';
+      adminProofUrl=URL.createObjectURL(blob);adminProofFile='DDSM-'+dayKey+'-'+String(row.stop_id).replace(/[^A-Za-z0-9_-]/g,'')+(kind==='receipt'?'-receipt':'')+'.jpg';
       $('adminProofImage').src=adminProofUrl;$('adminProofImage').hidden=false;$('adminProofDownload').disabled=false;
       say('adminProofInfo',row.recipient||row.waybill);
     }catch(e){if(seq===adminProofSeq)say('adminProofInfo',e.message);}
@@ -409,7 +410,7 @@
   }
   function showLiveGroup(group){
     const dialog=$('liveDetailDialog'),root=$('liveDetailFields');++liveDetailSeq;root.replaceChildren();say('liveDetailTitle','같은 위치 배송지 '+group.length+'건');say('liveDetailStatus','배송지를 선택하세요.');
-    $('liveDetailPhoto').hidden=true;
+    $('liveDetailPhoto').hidden=true;$('liveDetailReceipt').hidden=true;
     group.forEach(r=>root.append(liveButton((r.round+'회차 '+(r.position??'')+'번 · '+(r.recipient||r.waybill)+' · '+(r.status==='done'?'완료':'미완료')),()=>void showLiveDetail(r))));
     if(!dialog.open)dialog.showModal();
   }
@@ -420,6 +421,7 @@
     function appendFields(title,entries){const box=liveElement('section','live-fields');box.append(liveElement('h3','',title));const dl=liveElement('dl','');for(const [key,value] of entries){dl.append(liveElement('dt','',key),liveElement('dd','',value==null||value===''?'—':value));}box.append(dl);root.append(box);}
     appendFields('현재 배송 정보',fields);
     const photo=$('liveDetailPhoto');photo.hidden=!row.has_photo;photo.onclick=()=>void viewAdminProof(row,dayKey);
+    const receipt=$('liveDetailReceipt');receipt.hidden=!row.has_receipt;receipt.onclick=()=>void viewAdminProof(row,dayKey,'receipt');
     if(!dialog.open)dialog.showModal();
     try{
       const query=new URLSearchParams({date:dayKey,user_id:String(row.user_id),stop_id:row.stop_id});
@@ -445,7 +447,7 @@
     for(const row of shown){
       const tr=liveElement('tr',row.status==='done'?'live-done':'live-pending');
       for(const value of [(row.position??'—')+'번',row.waybill,row.recipient,row.driver,row.round+'회차',row.address||'—',row.status==='done'?'완료':'미완료',row.completed_at||'—'])tr.append(liveElement('td','',value));
-      const td=liveElement('td','');td.append(liveButton('상세',()=>void showLiveDetail(row)));if(row.has_photo)td.append(liveButton('사진 보기',()=>void viewAdminProof(row,liveDate)));tr.append(td);fragment.append(tr);
+      const td=liveElement('td','');td.append(liveButton('상세',()=>void showLiveDetail(row)));if(row.has_photo)td.append(liveButton('사진 보기',()=>void viewAdminProof(row,liveDate)));if(row.has_receipt)td.append(liveButton('영수증',()=>void viewAdminProof(row,liveDate,'receipt')));tr.append(td);fragment.append(tr);
     }
     if(!shown.length){const tr=liveElement('tr','');const td=liveElement('td','','표시할 배송지가 없습니다.');td.colSpan=9;tr.append(td);fragment.append(tr);}
     root.replaceChildren(fragment);if(liveView)void drawLiveMap();
@@ -831,7 +833,7 @@
     $('refreshDeliveryStatus').addEventListener('click',loadDeliveryStatus);
     $('liveStatusFilter').addEventListener('change',e=>{liveFilter=e.target.value;renderLive();});
     $('liveDetailClose').addEventListener('click',()=>$('liveDetailDialog').close());
-    $('liveDetailDialog').addEventListener('close',()=>{++liveDetailSeq;$('liveDetailFields').replaceChildren();$('liveDetailPhoto').onclick=null;});
+    $('liveDetailDialog').addEventListener('close',()=>{++liveDetailSeq;$('liveDetailFields').replaceChildren();$('liveDetailPhoto').onclick=null;$('liveDetailReceipt').onclick=null;});
     if(liveView){
       document.body.classList.add('live-view');document.querySelector('h1').textContent='기사별 배송현황 LIVE';
     }

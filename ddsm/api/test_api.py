@@ -315,6 +315,42 @@ class DDSMApiTest(unittest.TestCase):
         self.assertEqual(other_driver.get_json()["revision"], 0)
         self.assertEqual(other_driver.get_json()["day"]["rounds"][0]["stops"], [])
 
+        # A delivery without a receipt still completes; an optional receipt is
+        # separate evidence, not a replacement for the delivery photo.
+        from PIL import Image
+        def photo(color):
+            out = io.BytesIO()
+            Image.new("RGB", (64, 64), color).save(out, format="JPEG")
+            out.seek(0)
+            return (out, "proof.jpg")
+        def complete(stop_id, revision, with_receipt=False):
+            form = dict(date=day, round="1", stop_id=stop_id, revision=str(revision), photo=photo("red"))
+            if with_receipt:
+                form["receipt"] = photo("blue")
+            return self.client.post("/ddsm/api/driver/delivery-proof", data=form, headers=headers_a)
+        completed = complete("parcel-a", 1)
+        self.assertEqual(completed.status_code, 200, completed.get_json())
+        self.assertEqual(completed.get_json()["day"]["rounds"][0]["stops"][0]["status"], "done")
+        query = dict(date=day, stop_id="parcel-a", kind="receipt")
+        self.assertEqual(self.client.get("/ddsm/api/driver/delivery-proof", query_string=query, headers=headers_a).status_code, 404)
+        work = completed.get_json()["day"]
+        work["rounds"][0]["stops"].append(dict(work["rounds"][0]["stops"][0], id="parcel-b", waybill="2139602023217", status="pending"))
+        saved = self.client.put("/ddsm/api/driver/work-day", json=dict(date=day, revision=2, day=work), headers=headers_a)
+        self.assertEqual(saved.status_code, 200, saved.get_json())
+        completed = complete("parcel-b", 3, True)
+        self.assertEqual(completed.status_code, 200, completed.get_json())
+        query["stop_id"] = "parcel-b"
+        received = self.client.get("/ddsm/api/driver/delivery-proof", query_string=query, headers=headers_a)
+        self.assertEqual(received.status_code, 200)
+        self.assertEqual(received.mimetype, "image/jpeg")
+        self.assertEqual(self.client.get("/ddsm/api/driver/delivery-proof", query_string=query, headers=headers_b).status_code, 404)
+        rows = self.client.get("/ddsm/api/admin/delivery-status", query_string=dict(date=day), headers=headers_a).get_json()["rows"]
+        by_stop = {r["stop_id"]: r for r in rows}
+        self.assertFalse(by_stop["parcel-a"]["has_receipt"])
+        self.assertTrue(by_stop["parcel-b"]["has_receipt"])
+        query["user_id"] = by_stop["parcel-b"]["user_id"]
+        self.assertEqual(self.client.get("/ddsm/api/admin/delivery-proof", query_string=query, headers=headers_a).status_code, 200)
+
         # Addressless recurring business: the shared master is created during import,
         # then the driver supplies a location used by the next day's export.
         recurring_day = "2026-11-19"
@@ -394,8 +430,12 @@ class DDSMApiTest(unittest.TestCase):
         })
         self.assertEqual(rows[1]["raw"]["주소"], "충주시 지번동 13")
         self.assertEqual(rows[1]["raw"]["착불유무"], "선불")
-        self.assertNotIn("비공개 상품명", str(rows))
-        self.assertNotIn("01012341234", str(rows))
+        customer_fields = [row["raw"] for row in rows]
+        self.assertNotIn("비공개 상품명", str(customer_fields))
+        self.assertNotIn("01012341234", str(customer_fields))
+        # Admin delivery details intentionally retain the original spreadsheet fields.
+        self.assertEqual(rows[0]["source_raw"]["품명"], "비공개 상품명")
+        self.assertEqual(rows[0]["source_raw"]["발송인 전화번호"], "01012341234")
 
 
 if __name__ == "__main__":

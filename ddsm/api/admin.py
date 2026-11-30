@@ -545,6 +545,8 @@ def install_admin(app, connect, authenticated_user, throttled, token_digest):
             days = db.execute("SELECT d.user_id,d.day_json,u.phone FROM ddsm_driver_days d JOIN users u ON u.id=d.user_id WHERE d.delivery_date=? ORDER BY d.user_id", (target,)).fetchall()
             exists = db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='ddsm_delivery_proofs'").fetchone()
             proofs = {(p["user_id"],p["stop_id"]):p["completed_at"] for p in db.execute("SELECT user_id,stop_id,completed_at FROM ddsm_delivery_proofs WHERE delivery_date=?", (target,))} if exists else {}
+            receipt_exists = db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='ddsm_delivery_receipts'").fetchone()
+            receipts = {(p["user_id"], p["stop_id"]) for p in db.execute("SELECT user_id,stop_id FROM ddsm_delivery_receipts WHERE delivery_date=?", (target,))} if receipt_exists else set()
         output = []
         for row in days:
             for round_data in json.loads(row["day_json"]).get("rounds", []):
@@ -555,7 +557,7 @@ def install_admin(app, connect, authenticated_user, throttled, token_digest):
                         stop_id=stop["id"],waybill=stop["waybill"],recipient=stop.get("recipient",""),
                         position=position,address=stop.get("address",""),phone=stop.get("phone",""),memo=stop.get("memo",""),
                         lat=stop.get("lat"),lng=stop.get("lng"),scanned_items=stop.get("scannedItems",[]),
-                        status="done" if done else "pending",has_photo=bool(stamp),completed_at=stamp))
+                        status="done" if done else "pending",has_photo=bool(stamp),has_receipt=done and (row['user_id'],stop['id']) in receipts,completed_at=stamp))
         response = jsonify(ok=True,date=target,rows=output)
         response.headers["Cache-Control"] = "private, no-store"
         return response
@@ -595,11 +597,15 @@ def install_admin(app, connect, authenticated_user, throttled, token_digest):
         user_id = request.args.get("user_id","")
         if not valid_date(target) or not re.fullmatch(r"[A-Za-z0-9_-]{1,100}",stop_id) or not re.fullmatch(r"[0-9]{1,12}",user_id):
             return jsonify(ok=False,error="배송 정보 형식 오류"),400
+        kind = request.args.get("kind", "delivery")
+        if kind not in ("delivery", "receipt"):
+            return jsonify(ok=False,error="사진 종류 오류"),400
+        table = "ddsm_delivery_receipts" if kind == "receipt" else "ddsm_delivery_proofs"
         with closing(connect()) as db:
-            exists = db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='ddsm_delivery_proofs'").fetchone()
-            row = db.execute("SELECT photo_jpeg FROM ddsm_delivery_proofs WHERE user_id=? AND delivery_date=? AND stop_id=?", (int(user_id),target,stop_id)).fetchone() if exists else None
+            exists = db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,)).fetchone()
+            row = db.execute(f"SELECT photo_jpeg FROM {table} WHERE user_id=? AND delivery_date=? AND stop_id=?", (int(user_id),target,stop_id)).fetchone() if exists else None
         if not row:
-            return jsonify(ok=False,error="저장된 배송 사진이 없습니다."),404
+            return jsonify(ok=False,error="저장된 영수증 사진이 없습니다." if kind == "receipt" else "저장된 배송 사진이 없습니다."),404
         response = send_file(io.BytesIO(row["photo_jpeg"]), mimetype="image/jpeg",max_age=0)
         response.headers["Cache-Control"]="private, no-store"
         return response
