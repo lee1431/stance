@@ -378,7 +378,7 @@
   function clearViewedProof(){
     ++viewProofSeq;viewedProof=null;
     if(viewedProofUrl)URL.revokeObjectURL(viewedProofUrl);viewedProofUrl='';
-    $('proofViewImage').hidden=true;$('proofViewImage').removeAttribute('src');$('proofViewDownload').disabled=true;
+    $('proofViewImage').hidden=true;$('proofViewImage').removeAttribute('src');$('proofViewDownload').disabled=true;$('proofViewSms').hidden=true;$('proofViewSms').onclick=null;
   }
   async function openViewedProof(stop,kind='delivery'){
     const token=driverToken,dayKey=date;closeMapPopup();clearViewedProof();const seq=viewProofSeq;
@@ -394,6 +394,7 @@
       const blob=await res.blob();if(seq!==viewProofSeq||token!==driverToken)return;
       viewedProof={blob,filename:proofFilename(dayKey,stop.id,kind)};viewedProofUrl=URL.createObjectURL(blob);
       $('proofViewImage').src=viewedProofUrl;$('proofViewImage').hidden=false;$('proofViewDownload').disabled=false;$('proofViewStatus').textContent='';
+      if(kind==='delivery'){$('proofViewSms').hidden=false;$('proofViewSms').onclick=()=>{if(!viewedProof||token!==driverToken)return;const photo=viewedProof.blob;$('proofViewDialog').close();openDeliverySms(stop,photo,dayKey);};}
     }catch(e){if(seq===viewProofSeq)$('proofViewStatus').textContent=e.message;}
   }
   let proofTarget=null, proofBlob=null, proofUrl='', proofBusy=false, proofGeneration=0;
@@ -480,11 +481,84 @@
       if(target.epoch!==syncEpoch||target.token!==driverToken||date!==target.date)return;
       serverRevision=body.revision;data.days[target.date]=body.day;
       try{localStorage.setItem(activeStorageKey(),JSON.stringify(data));}catch(_){}
+      const completedStop=body.day.rounds.flatMap(r=>r.stops).find(s=>s.id===target.id),completedPhoto=proofBlob;
       $('proofDialog').close();render();toast('사진 저장 및 배송완료');
+      if(completedStop){try{openDeliverySms(completedStop,completedPhoto,target.date);}catch(_){toast('배송완료 저장됨 · 문자 안내 화면을 다시 열어 주세요.');}}
     }catch(e){$('proofStatus').textContent=e.message+' · 필요하면 작업을 동기화한 뒤 다시 시도하세요.';}
     finally{proofBusy=false;for(const id of ['proofClose','proofTake','proofChoose','receiptTake','receiptChoose','receiptRemove'])$(id).disabled=false;updateProofSave();}
   }
+  let smsPhoto=null,smsFileName='',smsToken='';
+  function resetDeliverySms(){
+    smsPhoto=null;smsFileName='';smsToken='';
+    for(const id of ['smsPhone','smsAmount','smsBank','smsAccount','smsHolder','smsText'])$(id).value='';
+    $('smsRecipient').textContent='';$('smsType').value='delivery';$('smsPaymentFields').hidden=true;
+  }
+  function smsPhoneNumber(){
+    const raw=$('smsPhone').value.trim();
+    if(!/^[+0-9\s().-]+$/.test(raw))return '';
+    const n=raw.replace(/[\s().-]/g,'');
+    return /^\+?[0-9]{8,15}$/.test(n)?n:'';
+  }
+  function smsPaymentReady(){
+    if($('smsType').value!=='payment')return true;
+    const amount=$('smsAmount').value.replace(/[,\s]/g,'');
+    return /^[0-9]{1,10}$/.test(amount)&&Number(amount)>0&&['smsBank','smsAccount','smsHolder'].every(id=>$(id).value.trim());
+  }
+  function updateSmsText(){
+    const payment=$('smsType').value==='payment';
+    $('smsPaymentFields').hidden=!payment;
+    const amount=$('smsAmount').value.replace(/[,\s]/g,'');
+    const val=id=>$(id).value.trim();
+    let text='안녕하세요. 택배 배송기사입니다.\n\n금일 물품 배송을 완료하였습니다.';
+    if(payment)text+='\n\n입금 요청 금액: '+(/^[0-9]{1,10}$/.test(amount)&&Number(amount)>0?Number(amount).toLocaleString('ko-KR'):'[금액]')+'원\n입금은행: '+(val('smsBank')||'[은행명]')+'\n계좌번호: '+(val('smsAccount')||'[계좌번호]')+'\n예금주: '+(val('smsHolder')||'[예금주]')+'\n\n확인 후 입금 부탁드립니다.';
+    $('smsText').value=text+'\n\n감사합니다.';
+  }
+  function openDeliverySms(stop,blob,dayKey){
+    resetDeliverySms();smsPhoto=blob;smsFileName=proofFilename(dayKey,stop.id);smsToken=driverToken;
+    $('smsRecipient').textContent=stop.recipient||stop.waybill;
+    $('smsPhone').value=stop.phone||'';updateSmsText();
+    $('smsStatus').textContent='문자 앱에서 배송 사진을 첨부하고 발송하세요. 실제 발송은 자동 확인되지 않습니다.';
+    $('smsPhotoDownload').disabled=!blob;$('smsPhotoShare').disabled=!blob;
+    if(!$('deliverySmsDialog').open)$('deliverySmsDialog').showModal();
+  }
+  function validateSmsText(){
+    if(!smsToken||smsToken!==driverToken)return false;
+    if(!smsPaymentReady()){$('smsStatus').textContent='입금 요청 금액, 은행, 계좌번호, 예금주를 입력하세요.';return false;}
+    if(!$('smsText').value.trim()){$('smsStatus').textContent='문자 내용을 입력하세요.';return false;}
+    return true;
+  }
+  async function copySms(){
+    if(!validateSmsText())return;
+    const field=$('smsText');
+    try{if(!navigator.clipboard?.writeText)throw Error('clipboard');await navigator.clipboard.writeText(field.value);$('smsStatus').textContent='문자 내용 복사 완료';}
+    catch(_){field.focus();field.select();try{if(document.execCommand('copy')){$('smsStatus').textContent='문자 내용 복사 완료';return;}}catch(_){}$('smsStatus').textContent='선택된 문장을 직접 복사하세요.';}
+  }
+  function openSmsApp(){
+    if(!validateSmsText())return;
+    const phone=smsPhoneNumber();if(!phone){$('smsStatus').textContent='고객 전화번호를 확인하세요.';return;}
+    const ios=/iPhone|iPad|iPod/i.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+    $('smsStatus').textContent=ios?'문자 앱에서 복사한 내용을 붙여넣고 사진을 첨부하세요.':'문자 앱에서 내용과 수신번호를 확인하고 사진을 첨부하세요.';
+    location.href='sms:'+phone+(ios?'':'?body='+encodeURIComponent($('smsText').value));
+  }
+  async function shareSmsPhoto(){
+    if(!smsPhoto||smsToken!==driverToken)return;
+    const file=new File([smsPhoto],smsFileName,{type:'image/jpeg'});
+    const data={files:[file]};
+    try{if(navigator.canShare?.(data)&&navigator.share){await navigator.share(data);$('smsStatus').textContent='공유 화면을 사용했습니다. 문자 발송 여부는 직접 확인하세요.';return;}}
+    catch(e){if(e.name==='AbortError')return;}
+    $('smsStatus').textContent='사진 공유를 지원하지 않습니다. 배송 사진 저장 후 문자 앱에서 첨부하세요.';
+  }
+  function bindDeliverySms(){
+    for(const id of ['smsClose','smsSkip'])$(id).addEventListener('click',()=>$('deliverySmsDialog').close());
+    $('deliverySmsDialog').addEventListener('close',resetDeliverySms);
+    $('smsType').addEventListener('change',updateSmsText);
+    for(const id of ['smsAmount','smsBank','smsAccount','smsHolder'])$(id).addEventListener('input',updateSmsText);
+    $('smsCopy').addEventListener('click',()=>void copySms());$('smsOpen').addEventListener('click',openSmsApp);
+    $('smsPhotoDownload').addEventListener('click',()=>{if(smsPhoto&&smsToken===driverToken)downloadProof(smsPhoto,smsFileName);});
+    $('smsPhotoShare').addEventListener('click',()=>void shareSmsPhoto());
+  }
   function bindProof(){
+    bindDeliverySms();
     $('proofViewClose').addEventListener('click',()=>$('proofViewDialog').close());
     $('proofViewDialog').addEventListener('close',clearViewedProof);
     $('proofViewDownload').addEventListener('click',()=>{if(viewedProof)downloadProof(viewedProof.blob,viewedProof.filename);});
