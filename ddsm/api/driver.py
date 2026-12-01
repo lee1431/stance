@@ -8,7 +8,7 @@ import re
 import sqlite3
 import time
 from contextlib import closing
-from datetime import date as date_type
+from datetime import date as date_type, datetime, timedelta, timezone
 
 from flask import jsonify, request, send_file
 from PIL import Image, ImageOps, UnidentifiedImageError
@@ -21,6 +21,10 @@ def valid_date(value):
         return date_type.fromisoformat(value).isoformat() == value
     except ValueError:
         return False
+
+
+def delivery_today():
+    return datetime.now(timezone(timedelta(hours=9))).date().isoformat()
 
 
 def empty_day():
@@ -189,6 +193,8 @@ def install_driver(app, connect, authenticated_user):
         barcode = request.args.get("barcode", "")
         if not valid_date(target) or not isinstance(barcode, str) or len(barcode) > 40:
             return jsonify(ok=False, error="배송일 또는 운송장번호가 올바르지 않습니다."), 400
+        if target != delivery_today():
+            return jsonify(ok=False, error="오늘 배송만 스캔할 수 있습니다."), 403
         digits = re.sub(r"[\s-]", "", barcode)
         if not re.fullmatch(r"(?:\d{13}|\d{16})", digits):
             return jsonify(ok=False, error="13자리 또는 16자리 운송장번호를 입력하세요."), 400
@@ -237,6 +243,8 @@ def install_driver(app, connect, authenticated_user):
         value = request.get_json(silent=True)
         if not isinstance(value, dict) or not valid_date(value.get("date")):
             return jsonify(ok=False, error="배송일이 올바르지 않습니다."), 400
+        if value["date"] != delivery_today():
+            return jsonify(ok=False, error="이전 배송일은 조회 전용입니다."), 403
         digits = re.sub(r"[\s-]", "", str(value.get("waybill") or ""))
         if not re.fullmatch(r"\d{13}(?:\d{3})?", digits):
             return jsonify(ok=False, error="운송장번호가 올바르지 않습니다."), 400
@@ -337,6 +345,8 @@ def install_driver(app, connect, authenticated_user):
                 or not re.fullmatch(r"[0-9]{1,3}", round_raw)
                 or not re.fullmatch(r"[0-9]{1,12}", rev_raw)):
             return jsonify(ok=False, error="배송 정보 형식 오류"), 400
+        if target != delivery_today():
+            return jsonify(ok=False, error="이전 배송일은 조회 전용입니다."), 403
         round_no, revision = int(round_raw), int(rev_raw)
         photo = request.files.get("photo")
         if not photo:
@@ -467,6 +477,8 @@ def install_driver(app, connect, authenticated_user):
         value = request.get_json(silent=True)
         if not isinstance(value, dict) or not valid_date(value.get("date")):
             return jsonify(ok=False, error="배송일 형식 오류"), 400
+        if value["date"] != delivery_today():
+            return jsonify(ok=False, error="이전 배송일은 조회 전용입니다."), 403
         revision = value.get("revision")
         if type(revision) is not int or revision < 0:
             return jsonify(ok=False, error="작업 버전 오류"), 400
