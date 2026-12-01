@@ -115,11 +115,11 @@
   }
   async function refreshDay() {
     if(!driverToken || syncedDate!==date || syncPending || syncBusy || syncBlocked || manualSyncBusy ||
-       document.hidden || document.querySelector('dialog[open]') || scanWorkerActive || pendingScans.length || mapSelected || pinDraft) return;
+       document.hidden || document.querySelector('dialog[open]') || proofBusy || scanWorkerActive || pendingScans.length || mapSelected || pinDraft) return;
     const token=driverToken, dayKey=date, epoch=syncEpoch;
     try {
       const remote=await serverDay(dayKey,token);
-      if(epoch!==syncEpoch || token!==driverToken || date!==dayKey || syncPending || syncBusy || manualSyncBusy || scanWorkerActive || mapSelected || pinDraft) return;
+      if(epoch!==syncEpoch || token!==driverToken || date!==dayKey || syncPending || syncBusy || syncBlocked || manualSyncBusy || proofBusy || document.hidden || document.querySelector('dialog[open]') || scanWorkerActive || pendingScans.length || mapSelected || pinDraft) return;
       syncFault=false;renderSettings();
       if(remote.revision>serverRevision) {
         serverRevision=remote.revision;
@@ -311,10 +311,24 @@
     }
   }
   function closeMapPopup() {
-    cancelAnimationFrame(wheelFrame); clearTimeout(wheelSettleTimer); wheelFrame=0; wheelSettleTimer=0; wheelDrag=null;
+    cancelAnimationFrame(wheelFrame); clearTimeout(wheelSettleTimer); wheelFrame=0; wheelSettleTimer=0;
+    const drag=wheelDrag;wheelDrag=null;
+    if(drag){const wheel=$('orderWheel');try{if(wheel?.hasPointerCapture(drag.id))wheel.releasePointerCapture(drag.id);}catch(_){}}
     mapSelected=null; pinDraft=null;mapGroupIds=[];
     $('mapPopup').classList.add('hidden'); $('pinPopup').classList.add('hidden');
     window.DDSM_DeliveryMap?.clearDraft();
+  }
+  // Restore map input after native camera/SMS, screen lock and modal close.
+  // Do not reset the map center, zoom, round or unfinished dialog.
+  let mapRecoveryFrame=0;
+  function recoverMapInteraction(){
+    if(view!=='delivery'||workTab!=='map'||document.hidden||document.querySelector('dialog[open]'))return;
+    cancelAnimationFrame(mapRecoveryFrame);
+    mapRecoveryFrame=requestAnimationFrame(()=>{
+      mapRecoveryFrame=0;
+      if(view!=='delivery'||workTab!=='map'||document.hidden||document.querySelector('dialog[open]'))return;
+      window.DDSM_DeliveryMap?.resumeInteraction?.();
+    });
   }
   const wrapOrder = n => { const count=Math.max(1,stops().length);return ((n-1)%count+count)%count+1; };
   const WHEEL_ITEM = 52;
@@ -482,7 +496,7 @@
       serverRevision=body.revision;data.days[target.date]=body.day;
       try{localStorage.setItem(activeStorageKey(),JSON.stringify(data));}catch(_){}
       const completedStop=body.day.rounds.flatMap(r=>r.stops).find(s=>s.id===target.id),completedPhoto=proofBlob;
-      $('proofDialog').close();render();toast('사진 저장 및 배송완료');
+      $('proofDialog').close();clearProof();render();toast('사진 저장 및 배송완료');
       if(completedStop){try{openDeliverySms(completedStop,completedPhoto,target.date);}catch(_){toast('배송완료 저장됨 · 문자 안내 화면을 다시 열어 주세요.');}}
     }catch(e){$('proofStatus').textContent=e.message+' · 필요하면 작업을 동기화한 뒤 다시 시도하세요.';}
     finally{proofBusy=false;for(const id of ['proofClose','proofTake','proofChoose','receiptTake','receiptChoose','receiptRemove'])$(id).disabled=false;updateProofSave();}
@@ -550,7 +564,7 @@
   }
   function bindDeliverySms(){
     for(const id of ['smsClose','smsSkip'])$(id).addEventListener('click',()=>$('deliverySmsDialog').close());
-    $('deliverySmsDialog').addEventListener('close',resetDeliverySms);
+    $('deliverySmsDialog').addEventListener('close',()=>{if(!$('deliverySmsDialog').open)resetDeliverySms();recoverMapInteraction();});
     $('smsType').addEventListener('change',updateSmsText);
     for(const id of ['smsAmount','smsBank','smsAccount','smsHolder'])$(id).addEventListener('input',updateSmsText);
     $('smsCopy').addEventListener('click',()=>void copySms());$('smsOpen').addEventListener('click',openSmsApp);
@@ -560,7 +574,7 @@
   function bindProof(){
     bindDeliverySms();
     $('proofViewClose').addEventListener('click',()=>$('proofViewDialog').close());
-    $('proofViewDialog').addEventListener('close',clearViewedProof);
+    $('proofViewDialog').addEventListener('close',()=>{if(!$('proofViewDialog').open)clearViewedProof();recoverMapInteraction();});
     $('proofViewDownload').addEventListener('click',()=>{if(viewedProof)downloadProof(viewedProof.blob,viewedProof.filename);});
     $('mapViewProof').addEventListener('click',()=>{const stop=stops().find(s=>s.id===mapSelected);if(stop)void openViewedProof(stop);});
     $('proofTake').addEventListener('click',()=>$('proofCamera').click());
@@ -573,7 +587,7 @@
     $('proofSave').addEventListener('click',()=>void saveProof());
     $('proofClose').addEventListener('click',()=>{if(!proofBusy)$('proofDialog').close();});
     $('proofDialog').addEventListener('cancel',e=>{if(proofBusy)e.preventDefault();});
-    $('proofDialog').addEventListener('close',clearProof);
+    $('proofDialog').addEventListener('close',()=>{if(!$('proofDialog').open)clearProof();recoverMapInteraction();});
     $('mapComplete').addEventListener('click',()=>{const stop=stops().find(s=>s.id===mapSelected);if(stop){if(stop.status==='done'){closeMapPopup();setDone(stop.id,false);}else openProof(stop);}});
   }
   function selectMapStop(id, roundNo, groupIds=[]) {
@@ -1785,8 +1799,16 @@
       $(id).addEventListener('close',()=>{if(id==='statsDialog')++statsRequest;resumeScan();});
     }
     document.addEventListener('visibilitychange', () => {
-      if (document.hidden) stopCamera(); else if(view==='home')openScan();
+      if(document.hidden){
+        stopCamera();
+        cancelAnimationFrame(mapRecoveryFrame);mapRecoveryFrame=0;
+        window.DDSM_DeliveryMap?.resetInteraction?.();
+        if(view==='delivery'&&workTab==='map'&&wheelDrag)closeMapPopup();
+      }else if(view==='home')openScan();
+      else recoverMapInteraction();
     });
+    window.addEventListener('pageshow',e=>{if(e.persisted)recoverMapInteraction();});
+    window.addEventListener('blur',()=>window.DDSM_DeliveryMap?.resetInteraction?.());
     window.addEventListener('storage', e => {
       if (e.key === activeStorageKey() && driverToken) {
         if (!driverToken) { data=readData();render(); }

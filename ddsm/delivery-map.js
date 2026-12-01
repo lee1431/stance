@@ -143,6 +143,7 @@
     for (const group of groupStops(stops)) {
       const s=group[0];
       const id = key(s);
+      const previous=markerGroups.get(id);
       markerGroups.set(id,group);
       keep.add(id);
       const coords = new maps.LatLng(s.lat, s.lng);
@@ -154,9 +155,14 @@
         });
         markers.set(id, marker);
       } else {
-        marker.setPosition(coords);
-        marker.setIcon(icon(s,group));
-        if (typeof marker.setTitle === 'function') marker.setTitle(group.length>1?groupTitle(group):markerTitle(s));
+        // Changing an icon recreates its hit target in the SDK. Keep unchanged
+        // markers intact, especially while completing another delivery.
+        if(!previous||previous[0].lat!==s.lat||previous[0].lng!==s.lng)marker.setPosition(coords);
+        const nextIcon=icon(s,group);
+        if(!previous||icon(previous[0],previous).content!==nextIcon.content)marker.setIcon(nextIcon);
+        const title=group.length>1?groupTitle(group):markerTitle(s);
+        const oldTitle=previous&&(previous.length>1?groupTitle(previous):markerTitle(previous[0]));
+        if(title!==oldTitle&&typeof marker.setTitle==='function')marker.setTitle(title);
       }
     }
     for (const [id, marker] of markers) {
@@ -197,11 +203,12 @@
     const canvas=$('deliveryMapCanvas');
     canvas.addEventListener('pointerdown',e=>{
       userInteracted=true;locationCenterPending=false;
-      if(!e.isPrimary||e.button!==0||pointer){pointer=null;return;}
+      if(!e.isPrimary||e.button!==0){pointer=null;return;}
       pointer={id:e.pointerId,x:e.clientX,y:e.clientY,t:performance.now()};
     },true);
     canvas.addEventListener('pointermove',e=>{if(pointer&&Math.hypot(e.clientX-pointer.x,e.clientY-pointer.y)>12)pointer=null;},true);
     canvas.addEventListener('pointercancel',()=>{pointer=null;},true);
+    canvas.addEventListener('lostpointercapture',e=>{if(pointer?.id===e.pointerId)pointer=null;},true);
     canvas.addEventListener('pointerup',e=>{
       const p=pointer;pointer=null;
       if(!active||!p||p.id!==e.pointerId||performance.now()-p.t<500||Math.hypot(e.clientX-p.x,e.clientY-p.y)>12)return;
@@ -301,16 +308,25 @@
       s.roundNo, s.id, s.position, s.status, s.lat, s.lng, s.address, s.recipient
     ].join(':')).join('|');
     if (signature === selectedSignature && map) {
-      maps.Event.trigger(map, 'resize');onViewport?.();
+      onViewport?.();
       return;
     }
     selectedSignature = signature;
     status(roundNo + '회차 배송지 지도를 준비하고 있습니다.');
     try { await loadPromise; } catch (_) { return; }
     if (!active || currentDate !== date || signature !== selectedSignature) return;
-    maps.Event.trigger(map, 'resize');
+    if(!renderedSignature)maps.Event.trigger(map, 'resize');
     draw(stops, roundNo);
     queueGeocodes(stops, date);
+  }
+  function resetInteraction(){
+    pointer=null;lastMarkerClick=0;lastLongPress=0;
+  }
+  function resumeInteraction(){
+    resetInteraction();
+    if(!active||!map||document.hidden)return;
+    maps.Event.trigger(map,'resize');
+    onViewport?.();
   }
   function prepareRefresh(){
     // Redraw the current round, including retrying unresolved addresses, without resetting GPS or zoom.
@@ -334,5 +350,5 @@
     draftMarker=new maps.Marker({map,position:new maps.LatLng(point.lat,point.lng),clickable:false,zIndex:10000,
       icon:{content:'<div class="draft-map-pin"></div>',size:new maps.Size(26,34),anchor:new maps.Point(13,30)}});
   }
-  root.DDSM_DeliveryMap = Object.freeze({ render, pause, prepareRefresh, fit, fitAll, locate, project,showDraft,clearDraft });
+  root.DDSM_DeliveryMap = Object.freeze({ render, pause, prepareRefresh, resetInteraction, resumeInteraction, fit, fitAll, locate, project,showDraft,clearDraft });
 })(window);
