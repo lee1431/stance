@@ -7,6 +7,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from werkzeug.security import generate_password_hash
 
@@ -234,7 +235,8 @@ class DDSMApiTest(unittest.TestCase):
             self.assertEqual(view()["companies"][0]["balance"],5000)
             self.assertTrue(any(e["voided_at"] for e in view()["entries"]))
 
-    def test_center_device_isolation(self):
+    @patch('driver.delivery_today', return_value='2026-11-27')
+    def test_center_device_isolation(self, mock_today):
         import json
         os.environ["DDSM_CENTERS_JSON"] = json.dumps({
             "a": {"name": "A", "invite": "a"*64},
@@ -283,7 +285,8 @@ class DDSMApiTest(unittest.TestCase):
             os.environ.pop("DDSM_ADMIN_ACCESS_KEY",None)
             os.environ["DDSM_ENABLE_LEGACY_AUTH"]="1"
 
-    def test_driver_sync_and_admin_lookup(self):
+    @patch('driver.delivery_today', return_value='2026-11-18')
+    def test_driver_sync_and_admin_lookup(self, mock_today):
         self.register("01011112222")
         self.register("01033334444")
         headers_a = self.login("01011112222")
@@ -395,6 +398,18 @@ class DDSMApiTest(unittest.TestCase):
         # Addressless recurring business: the shared master is created during import,
         # then the driver supplies a location used by the next day's export.
         recurring_day = "2026-11-19"
+        mock_today.return_value = recurring_day
+        # Yesterday remains readable, but neither scan nor any write is allowed.
+        old_query = {"date": day}
+        history = self.client.get("/ddsm/api/driver/work-day", query_string=old_query, headers=headers_a)
+        self.assertEqual(history.status_code, 200)
+        self.assertEqual(history.get_json()["revision"], 4)
+        self.assertEqual(self.client.put("/ddsm/api/driver/work-day", json=dict(date=day,revision=4,day=work),headers=headers_a).status_code,403)
+        self.assertEqual(self.client.get("/ddsm/api/driver/waybill",query_string=dict(date=day,barcode="2139602023214"),headers=headers_a).status_code,403)
+        self.assertEqual(self.client.post("/ddsm/api/driver/destination",json=dict(date=day,waybill="2139602023214",address="충주시"),headers=headers_a).status_code,403)
+        self.assertEqual(complete("parcel-a",4).status_code,403)
+        self.assertEqual(self.client.get("/ddsm/api/driver/delivery-proof",query_string=dict(date=day,stop_id="parcel-b",kind="receipt"),headers=headers_a).status_code,200)
+        self.assertEqual(self.client.put("/ddsm/api/driver/work-day",json=dict(date="2026-11-20",revision=0,day=work),headers=headers_a).status_code,403)
         name_only = "운송장번호,상호명,물품명\n2139602023215,정기배송상점,부품\n".encode("utf-8-sig")
         uploaded = self.client.post(
             "/ddsm/api/admin/import",
@@ -425,6 +440,7 @@ class DDSMApiTest(unittest.TestCase):
         self.assertTrue(updated[0]["located"])
 
         next_day = "2026-11-20"
+        mock_today.return_value = next_day
         later = "운송장번호,상호명,물품명\n2139602023216,정기배송상점,자재\n".encode("utf-8-sig")
         self.client.post(
             "/ddsm/api/admin/import",
