@@ -101,7 +101,7 @@
         }
         if(res.status===409||res.status===403) {
           syncBlocked=true;syncPending=false;
-          toast('저장 충돌: 설정에서 작업 사본을 저장하고 센터에 문의하세요.');
+          toast(res.status===403?(body?.error||'저장 제한')+' · 설정에서 작업 사본을 저장하세요.':'저장 충돌: 설정에서 작업 사본을 저장하고 센터에 문의하세요.');
           break;
         }
         if(!res.ok || body?.ok!==true) {
@@ -267,7 +267,6 @@
     $('readonlyNotice').hidden=!readOnly;
     for(const id of ['newRoundButton','waybillInput','scanSubmit','recommendRoute'])$(id).disabled=readOnly;
     if(readOnly){if(cameraStream||zxingControls)stopCamera();$('cameraButton').disabled=true;$('scanResult').textContent='과거 배송 내역 조회 중';}
-    else if($('cameraButton').disabled&&!cameraStream&&!zxingControls){/* camera startup controls its own state */}
     const select = $('roundSelect');
     select.replaceChildren();
     d.rounds.slice().sort((a, b) => a.no - b.no).forEach(r => {
@@ -882,7 +881,7 @@
     const root = $('stopList');
     root.replaceChildren();
     if (!c.total) {
-      root.append(node('div', 'empty-list', '아직 스캔된 운송장이 없습니다. 위의 스캔 버튼으로 등록하세요.'));
+      root.append(node('div', 'empty-list', canEditDay()?'아직 스캔된 운송장이 없습니다. 위의 스캔 버튼으로 등록하세요.':'이 회차에 기록된 배송 내역이 없습니다.'));
       return;
     }
     stops().forEach((stop, index) => {
@@ -946,6 +945,7 @@
     if(next==='home'&&changed)openScan();
   }
   function addWaybill(raw, remote = null) {
+    if(!canEditDay())return {error:'이전 배송일은 조회 전용입니다.'};
     if (!remote || remote.ok !== true) return {error:'서버 조회에 성공한 운송장만 등록할 수 있습니다.'};
     const parsed = window.DDSM_Waybill?.parse(raw) || {scanned:String(raw||'').trim(),valid:false};
     const waybill = parsed.valid ? parsed.master : clean(raw,100).replace(/\s+/g,'');
