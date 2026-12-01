@@ -13,7 +13,7 @@
   <script src="delivery-map.js?v=14-touch-recovery" defer></script>
   <script src="waybill.js?v=2-normalized" defer></script>
   <script src="center-link.js?v=3-code" defer></script>
-  <script src="app.js?v=47-touch-recovery" defer></script>
+  <script src="app.js?v=48-company-ledger" defer></script>
   <script src="theme.js?v=1" defer></script>
   <script src="motion.js?v=1" defer></script>
 </head>
@@ -228,6 +228,7 @@
     <div class="settings-stack driver-menu">
       <button id="settingsDate" type="button" class="driver-menu-row"><span><strong>배송일 변경</strong><small id="settingsDateLabel"></small></span><b aria-hidden="true">›</b></button>
       <button id="openStats" type="button" class="driver-menu-row"><span><strong>배송 현황</strong><small>날짜별 · 회차별 배송 통계</small></span><b aria-hidden="true">›</b></button>
+      <button id="openLedger" type="button" class="driver-menu-row"><span><strong>장부관리</strong><small>업체별 배송료 · 수금 · 미수금</small></span><b aria-hidden="true">›</b></button>
       <label class="driver-menu-row"><span><strong>스캔 소리</strong><small>바코드 인식 알림음</small></span><input id="soundToggle" type="checkbox" role="switch" checked></label>
       <label class="driver-menu-row"><span><strong>스캔 진동</strong><small>기기 지원 시 진동 알림</small></span><input id="vibrationToggle" type="checkbox" role="switch" checked></label>
       <button id="syncNow" type="button" class="driver-menu-row"><span><strong>서버 동기화</strong><small id="syncLabel">연결 확인 중</small></span><b aria-hidden="true">›</b></button>
@@ -269,6 +270,24 @@
       <p id="centerCodeStatus" role="status" class="dialog-footnote">센터 관리자에게 받은 접속 코드를 입력하세요.</p>
     </form>
     <p class="dialog-footnote">로그아웃 후 같은 센터에 다시 연결하면 기존 작업을 불러옵니다. 저장되지 않은 작업이 있으면 로그아웃할 수 없습니다.</p>
+  </dialog>
+  <dialog id="ledgerDialog" class="sheet-dialog" aria-labelledby="ledgerTitle">
+    <div class="dialog-head"><h2 id="ledgerTitle">업체별 장부관리</h2><button id="ledgerClose" class="close-button" type="button" aria-label="닫기">✕</button></div>
+    <p class="dialog-footnote">이 센터의 내 기기 전용 장부 · 배송료와 수금은 직접 확인 후 기록합니다.</p>
+    <label class="input-label" for="ledgerDate">기록일 / 조회 월</label><input id="ledgerDate" type="date">
+    <form id="ledgerCompanyForm"><label class="input-label" for="ledgerCompanyName">업체 등록</label><input id="ledgerCompanyName" maxlength="100" required placeholder="업체명"><button class="secondary-action full-width" type="submit">업체 추가</button></form>
+    <label class="input-label" for="ledgerSearch">업체 검색</label><input id="ledgerSearch" type="search" placeholder="업체명 검색">
+    <label class="input-label" for="ledgerCompany">업체 선택</label><select id="ledgerCompany"></select>
+    <div id="ledgerSummary" aria-live="polite"></div>
+    <form id="ledgerEntryForm">
+      <label class="input-label" for="ledgerKind">기록 유형</label><select id="ledgerKind"><option value="charge">배송료 발생</option><option value="cash">현금 수금</option><option value="transfer">계좌이체 수금</option></select>
+      <div id="ledgerStopWrap"><label class="input-label" for="ledgerStop">완료 배송 연결 (선택)</label><select id="ledgerStop"><option value="">직접 입력</option></select></div>
+      <label class="input-label" for="ledgerAmount">금액 (원)</label><input id="ledgerAmount" type="number" inputmode="numeric" min="1" max="1000000000" step="1" required>
+      <label class="input-label" for="ledgerMemo">메모</label><input id="ledgerMemo" maxlength="300" placeholder="배송 내용 또는 입금 내역">
+      <button type="submit" class="primary-action full-width">기록 저장</button>
+    </form>
+    <p id="ledgerStatus" class="dialog-footnote" role="status" aria-live="polite"></p>
+    <h3>월간 거래 내역</h3><div id="ledgerEntries"></div>
   </dialog>
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 </body>
