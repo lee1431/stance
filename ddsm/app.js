@@ -64,7 +64,7 @@
       const local=data.days[dayKey];
       serverRevision=remote.revision;syncFault=false;
       // Only migrate a legacy day when the central day has never been written.
-      if (!remote.revision && local?.rounds?.some(r=>r.stops?.length)) {
+      if (dayKey===today() && !remote.revision && local?.rounds?.some(r=>r.stops?.length)) {
         archiveLocal(dayKey);
         syncedDate=dayKey;syncPending=true;render();
         await flushDay();
@@ -99,9 +99,9 @@
           if(token===driverToken) invalidateDriverAuth(true);
           break;
         }
-        if(res.status===409) {
+        if(res.status===409||res.status===403) {
           syncBlocked=true;syncPending=false;
-          toast('저장 충돌: 설정에서 작업 사본을 저장하고 센터에 문의하세요.');
+          toast(res.status===403?(body?.error||'저장 제한')+' · 설정에서 작업 사본을 저장하세요.':'저장 충돌: 설정에서 작업 사본을 저장하고 센터에 문의하세요.');
           break;
         }
         if(!res.ok || body?.ok!==true) {
@@ -134,9 +134,10 @@
   const activeStorageKey = () => driverToken ? 'ddsm:center:data:v1:' + driverToken : 'ddsm:center:offline:v1';
   const $ = id => document.getElementById(id);
   const today = () => {
-    const d = new Date();
-    return [d.getFullYear(), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0')].join('-');
+    return new Date(Date.now()+9*60*60*1000).toISOString().slice(0,10);
   };
+  const canEditDay = () => date === today();
+  function requireToday(){if(canEditDay())return true;toast('이전 배송일은 조회 전용입니다.');return false;}
   const makeId = () => (typeof crypto !== 'undefined' && crypto.randomUUID)
     ? crypto.randomUUID() : Date.now().toString(36) + '-' + Math.random().toString(36).slice(2);
   const clean = (value, max = 250) => String(value == null ? '' : value).trim().slice(0, max);
@@ -195,6 +196,7 @@
   }
 
   function persist() {
+    if (!requireToday()) return false;
     if (!driverToken || syncedDate !== date || syncBlocked) { toast('센터 연결 및 동기화가 필요합니다.'); return false; }
     try {
       localStorage.setItem(activeStorageKey(),JSON.stringify(data));
@@ -261,7 +263,10 @@
     const active = round();
     const c = counts();
     $('dateLabel').textContent = dateText(date);
-    $('dateInput').value = date;
+    const readOnly=!canEditDay();
+    $('readonlyNotice').hidden=!readOnly;
+    for(const id of ['newRoundButton','waybillInput','scanSubmit','recommendRoute'])$(id).disabled=readOnly;
+    if(readOnly){if(cameraStream||zxingControls)stopCamera();$('cameraButton').disabled=true;$('scanResult').textContent='과거 배송 내역 조회 중';}
     const select = $('roundSelect');
     select.replaceChildren();
     d.rounds.slice().sort((a, b) => a.no - b.no).forEach(r => {
@@ -294,7 +299,7 @@
     }));
   }
   function persistGeocoded(dateKey, roundNo, id, address, coordinates) {
-    if(proofBusy)return;
+    if(proofBusy||dateKey!==date||!canEditDay())return;
     const d = data.days[dateKey];
     const r = d && d.rounds.find(x => x.no === roundNo);
     const stop = r && r.stops.find(x => x.id === id);
@@ -428,6 +433,7 @@
     $('proofCamera').value='';$('proofFile').value='';$('proofSave').disabled=true;$('proofDeviceCopy').checked=false;
   }
   function openProof(stop){
+    if(!requireToday())return;
     if(!driverToken||syncedDate!==date||syncBlocked||scanWorkerActive||pendingScans.length){toast('센터 동기화 및 스캔 처리를 먼저 완료하세요.');return;}
     closeMapPopup();clearProof();
     proofTarget={id:stop.id,round:round().no,date,token:driverToken,epoch:syncEpoch};
@@ -480,6 +486,7 @@
     finally{if(generation===receiptGeneration){receiptPending=false;updateProofSave();}}
   }
   async function saveProof(){
+    if(!requireToday())return;
     if(proofBusy||!proofBlob||!proofTarget||receiptPending)return;
     const target=proofTarget;
     if(target.date!==date||target.token!==driverToken||target.epoch!==syncEpoch||syncedDate!==date||syncBlocked){$('proofStatus').textContent='연결이 변경되었습니다. 다시 열어 주세요.';return;}
@@ -606,11 +613,14 @@
     }
     $('mapPopupName').textContent=stop.recipient||stop.waybill;
     $('mapComplete').textContent=stop.status==='done'?'완료 취소':'완료';
+    for(const key of ['mapEdit','mapComplete','mapOrderSave'])$(key).disabled=!canEditDay();
+    $('orderWheel').style.pointerEvents=canEditDay()?'':'none';
     $('mapViewProof').hidden=stop.status!=='done';
     const link=$('mapNav');configureNavigationLink(link,stop);link.textContent='내비';
     renderWheel();positionMapPopup();
   }
   function onMapLongPress(point) {
+    if(!canEditDay())return;
     if(view!=='delivery'||workTab!=='map'||!stops().length)return;
     const selected=mapSelected;
     const list=stops();closeMapPopup();
@@ -624,6 +634,7 @@
     positionMapPopup();
   }
   async function saveMapPin() {
+    if(!requireToday())return;
     const stop=stops().find(s=>s.id===$('pinStopSelect').value);
     if(!stop||!validCoordinates(pinDraft))return;
     const point=pinDraft, old={lat:stop.lat,lng:stop.lng},savedDate=date,token=driverToken;
@@ -747,10 +758,11 @@
     const old = d.selected;
     closeMapPopup();
     d.selected = next;
-    if (!persist()) { d.selected = old; return; }
+    if (canEditDay() && !persist()) { d.selected = old; return; }
     render();
   }
   function moveStopOrder(id, targetIndex) {
+    if(!requireToday())return;
     const list = stops();
     const sourceIndex = list.findIndex(stop => stop.id === id);
     const target = Math.max(0, Math.min(list.length - 1, Number(targetIndex)));
@@ -859,7 +871,8 @@
     $('mapRoundLabel').textContent=round().no+'회차';
     $('mapRound').disabled=day().rounds.length<2;
     $('mapRound').setAttribute('aria-label',round().no+'회차 · 다음 회차로 변경');
-    $('workDateLabel').textContent = dateText(date) + ' · ' + round().no + '회차';
+    $('workDateLabel').textContent = dateText(date) + ' · ' + round().no + '회차'+(canEditDay()?'':' · 조회 전용');
+    for(const id of ['recommendRouteMap','recommendRouteList'])$(id).disabled=!canEditDay();
     $('progressLabel').textContent = '완료 ' + c.done + ' / ' + c.total;
     $('remainingLabel').textContent = '남은 배송 ' + c.pending + '건';
     const percent = c.total ? Math.round(c.done * 100 / c.total) : 0;
@@ -868,7 +881,7 @@
     const root = $('stopList');
     root.replaceChildren();
     if (!c.total) {
-      root.append(node('div', 'empty-list', '아직 스캔된 운송장이 없습니다. 위의 스캔 버튼으로 등록하세요.'));
+      root.append(node('div', 'empty-list', canEditDay()?'아직 스캔된 운송장이 없습니다. 위의 스캔 버튼으로 등록하세요.':'이 회차에 기록된 배송 내역이 없습니다.'));
       return;
     }
     stops().forEach((stop, index) => {
@@ -886,7 +899,7 @@
       head.append(node('span', 'status-tag', done ? '완료' : '배송 예정'));
       card.append(head);
       const actions = node('div', 'stop-actions');
-      actions.append(button(done ? '완료 취소' : '완료', done ? 'undo' : 'complete', () => done?setDone(stop.id,false):openProof(stop)));
+      if(canEditDay())actions.append(button(done ? '완료 취소' : '완료', done ? 'undo' : 'complete', () => done?setDone(stop.id,false):openProof(stop)));
       if(done)actions.append(button('사진 보기','',()=>void openViewedProof(stop)));
       if (stop.address || validCoordinates(stop)) {
         const link = node('a', '');
@@ -899,7 +912,7 @@
         });
         actions.append(link);
       }
-      actions.append(button('수정', '', () => openEdit(stop.id)));
+      if(canEditDay())actions.append(button('수정', '', () => openEdit(stop.id)));
       card.append(actions);
       root.append(card);
     });
@@ -932,6 +945,7 @@
     if(next==='home'&&changed)openScan();
   }
   function addWaybill(raw, remote = null) {
+    if(!canEditDay())return {error:'이전 배송일은 조회 전용입니다.'};
     if (!remote || remote.ok !== true) return {error:'서버 조회에 성공한 운송장만 등록할 수 있습니다.'};
     const parsed = window.DDSM_Waybill?.parse(raw) || {scanned:String(raw||'').trim(),valid:false};
     const waybill = parsed.valid ? parsed.master : clean(raw,100).replace(/\s+/g,'');
@@ -1029,6 +1043,7 @@
     scanFlashTimer = setTimeout(() => dialog.classList.remove('scan-read-flash'), 540);
   }
   function openScan() {
+    if(!canEditDay())return;
     if(view!=='home'){showView('home');return;}
     if(!driverToken||syncedDate!==date||syncBlocked||document.querySelector('dialog[open]'))return;
     const input=$('waybillInput');
@@ -1076,7 +1091,7 @@
         $('scanResult').textContent='운송장 조회 중 · '+job.parsed.digits;
         try {
           const detail=await lookupWaybill(job.parsed.digits,job.date);
-          if(job.token!==driverToken||job.date!==date||job.roundNo!==round().no)
+          if(!canEditDay()||job.token!==driverToken||job.date!==date||job.roundNo!==round().no)
             throw Error('센터·배송일 또는 회차가 변경되었습니다. 다시 스캔하세요.');
           const result=addWaybill(job.parsed.digits,detail);
           if(result.error)throw Error(result.error);
@@ -1092,6 +1107,7 @@
     }finally{scanWorkerActive=false;}
   }
   function processScan(raw,camera=false,source=camera?'카메라':'직접 입력'){
+    if(!requireToday())return false;
     if(!String(raw||'').trim()||view!=='home'||document.querySelector('dialog[open]'))return false;
     const parsed=window.DDSM_Waybill.parse(raw);
     if(!driverToken||syncedDate!==date||syncBlocked){
@@ -1111,6 +1127,7 @@
   }
 
   function setDone(id, value) {
+    if(!requireToday())return;
     const target = stops().find(x => x.id === id);
     if (!target) return;
     const old = target.status;
@@ -1120,6 +1137,7 @@
     toast(value ? '완료' : '완료 취소');
   }
   function removeStop(id) {
+    if(!requireToday())return;
     const active = stops();
     const target = active.find(x => x.id === id);
     if (!target || !confirm('운송장 ' + target.waybill + '을(를) 목록에서 삭제할까요?')) return;
@@ -1129,6 +1147,7 @@
     render();
   }
   function openEdit(id) {
+    if(!requireToday())return;
     const stop = stops().find(x => x.id === id);
     if (!stop) return;
     editingId = id;
@@ -1150,6 +1169,7 @@
   }
   async function saveEdit(event) {
     event.preventDefault();
+    if(!requireToday())return;
     const stop = stops().find(x => x.id === editingId);
     if (!stop) return;
     const before = { recipient: stop.recipient, address: stop.address, phone: stop.phone, memo: stop.memo, lat: stop.lat, lng: stop.lng };
@@ -1209,14 +1229,12 @@
     }
   }
   function chooseDate() {
-    const el = $('dateInput');
-    el.value = date;
-    try { if (typeof el.showPicker === 'function') { el.showPicker(); return; } }
-    catch (_) {}
-    el.focus({ preventScroll: true });
-    el.click();
+    $('dateInput').max=today();$('dateInput').value=date;
+    $('dateStatus').textContent='';
+    openDriverDialog('dateDialog');
   }
   function addRound() {
+    if(!requireToday())return;
     if(scanWorkerActive||pendingScans.length){toast('스캔 처리 완료 후 회차를 추가하세요.');return;}
     const d = day();
     const next = Math.max(0, ...d.rounds.map(x => x.no)) + 1;
@@ -1240,7 +1258,7 @@
     video.pause();
     video.srcObject = null;
     video.classList.add('hidden');
-    $('cameraButton').disabled=false;
+    $('cameraButton').disabled=!canEditDay();
     $('cameraButton').textContent = '카메라 켜기';
   }
   function cameraDetected(value,source) {
@@ -1285,7 +1303,7 @@
   }
   async function startCamera() {
     const video=$('cameraVideo'),control=$('cameraButton');
-    if(view!=='home'||control.disabled||cameraStream||!driverToken||syncedDate!==date||syncBlocked||document.querySelector('dialog[open]'))return;
+    if(!canEditDay()||view!=='home'||control.disabled||cameraStream||!driverToken||syncedDate!==date||syncBlocked||document.querySelector('dialog[open]'))return;
     const generation=++cameraGeneration;
     const current=()=>generation===cameraGeneration&&view==='home'&&Boolean(driverToken)&&!document.hidden;
     if(!navigator.mediaDevices?.getUserMedia){
@@ -1568,6 +1586,7 @@
     $('calculateRoute').disabled=false;routeInputsDisabled(false);$('applyRoute').disabled=true;
   }
   function showRouteDialog(scope=null){
+    if(!requireToday())return;
     if(!driverToken||syncedDate!==date||syncBlocked){toast('센터 연결 및 동기화가 필요합니다.');return;}
     if(scanWorkerActive||pendingScans.length||proofBusy){toast('스캔 처리 완료 후 추천 루트를 확인하세요.');return;}
     if(!day().rounds.some(r=>(scope===null||r.no===scope)&&r.stops.some(s=>s.status!=='done'))){toast('추천할 미완료 배송지가 없습니다.');return;}
@@ -1685,6 +1704,7 @@
     finally{if(routeCurrent(run)){$('calculateRoute').disabled=false;routeInputsDisabled(false);}}
   }
   async function applyRecommendedRoutes(){
+    if(!requireToday())return;
     const plan=routePlan, run=routeRun;
     if(!plan||!routeCurrent(run)||!plan.plans.length)return;
     if(plan.snapshot!==routeSnapshot()||plan.token!==driverToken||plan.dayKey!==date||syncBlocked||syncedDate!==date||scanWorkerActive||pendingScans.length){$('routeStatus').textContent='배송 작업이 변경되었습니다. 다시 계산하세요.';$('applyRoute').disabled=true;return;}
@@ -1819,14 +1839,20 @@
     $('applyRoute').addEventListener('click',()=>void applyRecommendedRoutes());
     $('myPhoneButton').addEventListener('click',()=>{if(!driverToken)openDriverDialog('centerSettingsDialog');else void manualSync();});
     $('dateButton').addEventListener('click', chooseDate);
-    $('dateInput').addEventListener('change', async e => {
-      const value = e.target.value;
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return;
-      if(syncPending || syncBusy || syncBlocked || scanWorkerActive || pendingScans.length) {
-        toast('서버 저장 완료 후 날짜를 변경하세요.');e.target.value=date;return;
+    $('dateClose').onclick=()=>$('dateDialog').close();
+    $('dateToday').onclick=()=>{$('dateInput').value=today();};
+    $('dateForm').addEventListener('submit', async e => {
+      e.preventDefault();
+      const value=$('dateInput').value;
+      if(!/^\d{4}-\d{2}-\d{2}$/.test(value)||value>today())return;
+      if(syncPending||syncBusy||syncBlocked||scanWorkerActive||pendingScans.length||proofBusy||manualSyncBusy||connecting){
+        $('dateStatus').textContent='서버 저장 또는 작업 완료 후 날짜를 변경하세요.';return;
       }
-      date=value;render();
-      if(driverToken) {await activateDay(value);resumeScan();}
+      if(value===date){$('dateDialog').close();return;}
+      stopCamera();closeMapPopup();date=value;syncedDate='';$('cameraButton').disabled=!canEditDay();$('scanDetails').classList.add('hidden');
+      $('scanResult').textContent=canEditDay()?'센터 연결 및 서버 동기화 후 스캔할 수 있습니다.':'과거 배송 내역 조회 중';
+      render();$('dateDialog').close();
+      if(driverToken){await activateDay(value);resumeScan();}
     });
     $('roundSelect').addEventListener('change', e => {
       setSelectedRound(e.target.value);
@@ -1877,7 +1903,7 @@
     $('editDialog').addEventListener('close', closeAddressMap);
     $('settingsButton').addEventListener('click',()=>openDriverDialog('settingsDialog'));
     $('closeSettings').addEventListener('click',()=>$('settingsDialog').close());
-    $('settingsDate').addEventListener('click',()=>{$('settingsDialog').close();chooseDate();});
+    $('settingsDate').addEventListener('click',chooseDate);
     $('openStats').addEventListener('click',()=>{openDriverDialog('statsDialog');$('statsDate').max=today();$('statsDate').value=date>today()?today():date;void loadStats();});
     $('closeStats').addEventListener('click',()=>$('statsDialog').close());
     $('statsDate').addEventListener('change',loadStats);$('statsPrev').addEventListener('click',()=>stepStats(-1));$('statsNext').addEventListener('click',()=>stepStats(1));
@@ -1891,7 +1917,7 @@
     $('soundToggle').addEventListener('change',e=>{scanSound=e.target.checked;try{localStorage.setItem('ddsm:pref:sound',scanSound?'on':'off');}catch(_){}});
     $('vibrationToggle').addEventListener('change',e=>{scanVibration=e.target.checked;try{localStorage.setItem('ddsm:pref:vibration',scanVibration?'on':'off');}catch(_){}});
     $('exportButton').addEventListener('click',exportData);
-    for(const id of ['settingsDialog','statsDialog','centerSettingsDialog']){
+    for(const id of ['settingsDialog','statsDialog','centerSettingsDialog','dateDialog']){
       $(id).addEventListener('close',()=>{if(id==='statsDialog')++statsRequest;resumeScan();});
     }
     document.addEventListener('visibilitychange', () => {
@@ -1916,7 +1942,8 @@
   }
   bind();
   bindLedger();
-  setInterval(()=>{if(syncPending) void flushDay();else void refreshDay();},3000);
+  let editableDay=canEditDay();
+  setInterval(()=>{if(editableDay!==canEditDay()){editableDay=canEditDay();if(!editableDay){stopCamera();closeMapPopup();}render();}if(syncPending) void flushDay();else void refreshDay();},3000);
   const initialPage=rememberedPage();
   if(initialPage==='list'||initialPage==='map'){workTab=initialPage;showView('delivery');}
   else{document.body.dataset.page='scan';render();}

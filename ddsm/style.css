@@ -755,3 +755,6 @@ body[data-page="list"] #backButton,body[data-page="list"] #workScanButton{displa
 .route-dialog #routeMode,.route-dialog #routeCustomAddress{box-sizing:border-box;width:100%;min-height:46px;margin-bottom:6px}
 
 .map-group-select{box-sizing:border-box;display:block;width:100%;min-height:44px;margin:0 0 8px;padding:6px 8px;border:1px solid var(--border-card,#ddd);border-radius:8px;background:var(--surface-card,#fff);color:var(--text-primary,#243341);font-size:13px;text-overflow:ellipsis}.map-group-select.hidden{display:none!important}
+
+/* Compact, independent scan feedback switches and read-only history. */
+.scan-feedback-row{gap:8px}.scan-feedback-toggles{display:flex;align-items:center;gap:12px;flex:none}.scan-feedback-toggles label{display:grid;justify-items:center;gap:4px;cursor:pointer}.scan-feedback-toggles small{font-size:11px}.scan-feedback-row>span{min-width:0}#dateDialog input[type=date]{color-scheme:light}html[data-theme=dark] #dateDialog input[type=date]{color-scheme:dark}#readonlyNotice{font-weight:700;color:var(--text-muted)}#scanSubmit:disabled,#newRoundButton:disabled,#cameraButton:disabled,#mapEdit:disabled,#mapComplete:disabled,#mapOrderSave:disabled,.route-recommend-button:disabled,.map-route-recommend:disabled{opacity:.45;cursor:not-allowed}
