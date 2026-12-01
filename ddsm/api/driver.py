@@ -502,3 +502,129 @@ def install_driver(app, connect, authenticated_user):
             """, (user["id"], target, current + 1, payload))
             db.commit()
         return jsonify(ok=True, date=target, revision=current + 1, day=parsed)
+
+    def ensure_ledger(db):
+        db.execute("""CREATE TABLE IF NOT EXISTS ddsm_ledger_companies (
+            user_id INTEGER NOT NULL REFERENCES users(id), id INTEGER PRIMARY KEY,
+            name TEXT NOT NULL COLLATE NOCASE, UNIQUE(user_id,name), UNIQUE(user_id,id))""")
+        db.execute("""CREATE TABLE IF NOT EXISTS ddsm_ledger_entries (
+            user_id INTEGER NOT NULL, id TEXT NOT NULL, company_id INTEGER NOT NULL,
+            entry_date TEXT NOT NULL, kind TEXT NOT NULL CHECK(kind IN ('charge','cash','transfer')),
+            amount INTEGER NOT NULL CHECK(amount BETWEEN 1 AND 1000000000), memo TEXT NOT NULL,
+            stop_id TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            voided_at TEXT, void_reason TEXT,
+            PRIMARY KEY(user_id,id),
+            FOREIGN KEY(user_id,company_id) REFERENCES ddsm_ledger_companies(user_id,id))""")
+        db.execute("""CREATE UNIQUE INDEX IF NOT EXISTS ddsm_ledger_stop_charge
+            ON ddsm_ledger_entries(user_id,entry_date,stop_id)
+            WHERE kind='charge' AND stop_id IS NOT NULL AND voided_at IS NULL""")
+        db.execute("""CREATE INDEX IF NOT EXISTS ddsm_ledger_entries_date
+            ON ddsm_ledger_entries(user_id,company_id,entry_date)""")
+
+    @app.route("/ddsm/api/driver/ledger", methods=["GET", "POST"])
+    def driver_ledger():
+        user = authenticated_user()
+        if not user:
+            return jsonify(ok=False, error="센터 기기 연결이 필요합니다."), 401
+        uid = user["id"]
+        with closing(connect()) as db:
+            db.execute("BEGIN IMMEDIATE")
+            ensure_ledger(db)
+            ensure_proofs(db)
+            if request.method == "GET":
+                day = request.args.get("date", "")
+                if not valid_date(day):
+                    return jsonify(ok=False, error="날짜 형식 오류"), 400
+                month = day[:7]
+                companies = [dict(r) for r in db.execute("""
+                    SELECT c.id,c.name,
+                    COALESCE(SUM(CASE WHEN e.kind='charge' THEN e.amount ELSE -e.amount END),0) AS balance,
+                    COALESCE(SUM(CASE WHEN substr(e.entry_date,1,7)=? AND e.kind='charge' THEN e.amount ELSE 0 END),0) AS charges,
+                    COALESCE(SUM(CASE WHEN substr(e.entry_date,1,7)=? AND e.kind!='charge' THEN e.amount ELSE 0 END),0) AS received,
+                    COALESCE(SUM(CASE WHEN e.entry_date < ? THEN CASE WHEN e.kind='charge' THEN e.amount ELSE -e.amount END ELSE 0 END),0) AS opening
+                    FROM ddsm_ledger_companies c LEFT JOIN ddsm_ledger_entries e
+                    ON e.user_id=c.user_id AND e.company_id=c.id AND e.voided_at IS NULL
+                    WHERE c.user_id=? GROUP BY c.id,c.name ORDER BY c.name
+                """, (month,month,month+"-01",uid))]
+                raw_company = request.args.get("company", "")
+                if raw_company and not re.fullmatch(r"[1-9][0-9]{0,14}", raw_company):
+                    return jsonify(ok=False,error="업체 번호 오류"),400
+                entries = []
+                if raw_company:
+                    entries = [dict(r) for r in db.execute("""
+                        SELECT e.id,e.entry_date,e.kind,e.amount,e.memo,e.stop_id,e.voided_at,e.void_reason,
+                        EXISTS(SELECT 1 FROM ddsm_delivery_receipts p WHERE p.user_id=e.user_id
+                            AND p.delivery_date=e.entry_date AND p.stop_id=e.stop_id) AS has_receipt
+                        FROM ddsm_ledger_entries e WHERE e.user_id=? AND e.company_id=?
+                        AND substr(e.entry_date,1,7)=? ORDER BY e.entry_date DESC,e.created_at DESC,e.id DESC
+                    """, (uid,int(raw_company),month))] if db.execute(
+                        "SELECT 1 FROM ddsm_ledger_companies WHERE user_id=? AND id=?", (uid,int(raw_company))).fetchone() else []
+                row = db.execute("SELECT day_json FROM ddsm_driver_days WHERE user_id=? AND delivery_date=?", (uid,day)).fetchone()
+                stops = []
+                if row:
+                    used = {r[0] for r in db.execute("SELECT stop_id FROM ddsm_ledger_entries WHERE user_id=? AND entry_date=? AND kind='charge' AND voided_at IS NULL", (uid,day))}
+                    for round_item in json.loads(row["day_json"])["rounds"]:
+                        for stop in round_item["stops"]:
+                            if stop["status"] == "done" and stop["id"] not in used:
+                                stops.append({k:stop[k] for k in ("id","recipient","waybill","address")})
+                db.commit()
+                response = jsonify(ok=True, companies=companies, entries=entries, stops=stops)
+                response.headers["Cache-Control"]="private, no-store"
+                return response
+
+            if request.content_length is not None and request.content_length > 16384:
+                return jsonify(ok=False,error="요청 크기 초과"),413
+            value = request.get_json(silent=True)
+            if not isinstance(value,dict):
+                return jsonify(ok=False,error="요청 형식 오류"),400
+            action = value.get("action")
+            if action == "company":
+                name = value.get("name")
+                if not isinstance(name,str) or not 1 <= len(name.strip()) <= 100:
+                    return jsonify(ok=False,error="업체명을 입력하세요."),400
+                name = name.strip()
+                db.execute("INSERT OR IGNORE INTO ddsm_ledger_companies(user_id,name) VALUES (?,?)",(uid,name))
+                cid = db.execute("SELECT id FROM ddsm_ledger_companies WHERE user_id=? AND name=?",(uid,name)).fetchone()[0]
+                db.commit()
+                return jsonify(ok=True,company_id=cid)
+            entry_id = value.get("id")
+            if not isinstance(entry_id,str) or not re.fullmatch(r"[A-Za-z0-9_-]{16,100}",entry_id):
+                return jsonify(ok=False,error="기록 번호 오류"),400
+            if action == "void":
+                reason = value.get("reason")
+                if not isinstance(reason,str) or not 1 <= len(reason.strip()) <= 300:
+                    return jsonify(ok=False,error="취소 사유를 입력하세요."),400
+                row = db.execute("SELECT voided_at FROM ddsm_ledger_entries WHERE user_id=? AND id=?",(uid,entry_id)).fetchone()
+                if not row:
+                    return jsonify(ok=False,error="기록을 찾을 수 없습니다."),404
+                if not row["voided_at"]:
+                    db.execute("UPDATE ddsm_ledger_entries SET voided_at=CURRENT_TIMESTAMP,void_reason=? WHERE user_id=? AND id=?",(reason.strip(),uid,entry_id))
+                db.commit()
+                return jsonify(ok=True)
+            cid, day, kind, amount = (value.get(k) for k in ("company_id","date","kind","amount"))
+            memo, stop_id = value.get("memo",""), value.get("stop_id")
+            if (action!="entry" or type(cid) is not int or not 1<=cid<10**15 or not valid_date(day)
+                    or kind not in ("charge","cash","transfer") or type(amount) is not int or not 1<=amount<=1000000000
+                    or not isinstance(memo,str) or len(memo)>300
+                    or (stop_id is not None and (kind!="charge" or not isinstance(stop_id,str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,100}",stop_id)))):
+                return jsonify(ok=False,error="날짜, 금액 및 기록 내용을 확인하세요."),400
+            if not db.execute("SELECT 1 FROM ddsm_ledger_companies WHERE user_id=? AND id=?",(uid,cid)).fetchone():
+                return jsonify(ok=False,error="업체를 찾을 수 없습니다."),404
+            fields = (cid,day,kind,amount,memo.strip(),stop_id)
+            existing = db.execute("SELECT company_id,entry_date,kind,amount,memo,stop_id FROM ddsm_ledger_entries WHERE user_id=? AND id=?",(uid,entry_id)).fetchone()
+            if existing:
+                if tuple(existing)!=fields:
+                    return jsonify(ok=False,error="같은 기록 번호의 내용이 다릅니다."),409
+                db.commit()
+                return jsonify(ok=True)
+            if stop_id:
+                row = db.execute("SELECT day_json FROM ddsm_driver_days WHERE user_id=? AND delivery_date=?",(uid,day)).fetchone()
+                matches = [s for r in json.loads(row["day_json"])["rounds"] for s in r["stops"] if s["id"]==stop_id and s["status"]=="done"] if row else []
+                if len(matches)!=1:
+                    return jsonify(ok=False,error="본인의 완료 배송만 연결할 수 있습니다."),400
+            try:
+                db.execute("INSERT INTO ddsm_ledger_entries(user_id,id,company_id,entry_date,kind,amount,memo,stop_id) VALUES (?,?,?,?,?,?,?,?)",(uid,entry_id,*fields))
+            except sqlite3.IntegrityError:
+                return jsonify(ok=False,error="이미 장부에 등록된 배송입니다."),409
+            db.commit()
+            return jsonify(ok=True)

@@ -193,6 +193,47 @@ class DDSMApiTest(unittest.TestCase):
                 result = client.post(base+"code-login",json={"code":wrong})
             self.assertEqual(result.status_code,429)
 
+
+    def test_driver_company_ledger(self):
+        import json
+        from unittest.mock import patch
+        from app import create_app
+        config = {"DDSM_CENTERS_JSON": json.dumps({"ledger-a":{"name":"A","invite":"a"*64}}),
+                  "DDSM_ADMIN_ACCESS_KEY":"k"*64,"DDSM_ENABLE_LEGACY_AUTH":"0"}
+        with patch.dict(os.environ,config):
+            client = create_app().test_client()
+            base = "/ddsm/api/"
+            def device(key):
+                result = client.post(base+"connection/driver",json={"center":"ledger-a","invite":"a"*64,"device":key*64})
+                self.assertEqual(result.status_code,200,result.get_json())
+                return {"Authorization":"Bearer "+result.get_json()["token"]}
+            a,b=device("x"),device("y")
+            url=base+"driver/ledger"
+            day="2026-12-01"
+            self.assertEqual(client.get(url,query_string={"date":day}).status_code,401)
+            created=client.post(url,headers=a,json={"action":"company","name":"업체A"})
+            self.assertEqual(created.status_code,200,created.get_json())
+            cid=created.get_json()["company_id"]
+            charge={"action":"entry","id":"charge-test-0000001","company_id":cid,"date":day,"kind":"charge","amount":5000,"memo":""}
+            self.assertEqual(client.post(url,headers=b,json=charge).status_code,404)
+            self.assertEqual(client.post(url,headers=a,json={**charge,"amount":True}).status_code,400)
+            self.assertEqual(client.post(url,headers=a,json=charge).status_code,200)
+            self.assertEqual(client.post(url,headers=a,json=charge).status_code,200)
+            self.assertEqual(client.post(url,headers=a,json={**charge,"amount":6000}).status_code,409)
+            payment={**charge,"id":"payment-test-000001","kind":"cash","amount":2000}
+            self.assertEqual(client.post(url,headers=a,json=payment).status_code,200)
+            def view(headers=a):
+                return client.get(url,headers=headers,query_string={"date":day,"company":cid}).get_json()
+            self.assertEqual(view()["companies"][0]["balance"],3000)
+            self.assertEqual(len(view()["entries"]),2)
+            self.assertEqual(view(b)["companies"],[])
+            self.assertEqual(view(b)["entries"],[])
+            void={"action":"void","id":payment["id"],"reason":"입금 오류"}
+            self.assertEqual(client.post(url,headers=b,json=void).status_code,404)
+            self.assertEqual(client.post(url,headers=a,json=void).status_code,200)
+            self.assertEqual(view()["companies"][0]["balance"],5000)
+            self.assertTrue(any(e["voided_at"] for e in view()["entries"]))
+
     def test_center_device_isolation(self):
         import json
         os.environ["DDSM_CENTERS_JSON"] = json.dumps({
