@@ -10,6 +10,7 @@
   let syncedDate = '', serverRevision = 0, syncBusy = false, syncPending = false, syncBlocked = false, syncEpoch = 0;
   const WORK_API = DRIVER_API_BASE + 'work-day';
   function invalidateDriverAuth(notify = false) {
+    if($('ledgerDialog')?.open)$('ledgerDialog').close();ledgerOwner='';ledgerPending=null;
     driverToken = '';syncFault=false;
     ++syncEpoch; syncedDate = ''; syncPending = false; syncBlocked = false;
     data = freshData(); closeMapPopup();
@@ -1710,6 +1711,101 @@
     finally{if(routeCurrent(run)){$('calculateRoute').disabled=false;routeInputsDisabled(false);}}
   }
 
+
+  let ledgerCompanies=[],ledgerRequest=0,ledgerBusy=false,ledgerPending=null,ledgerOwner='';
+  const won=n=>Number(n).toLocaleString('ko-KR')+'원';
+  function ledgerOption(select,value,label){const o=document.createElement('option');o.value=value;o.textContent=label;select.append(o);}
+  function ledgerChoices(preferred=$('ledgerCompany').value){
+    const select=$('ledgerCompany'), q=$('ledgerSearch').value.trim().toLocaleLowerCase();
+    select.replaceChildren();ledgerOption(select,'','업체 선택');
+    for(const c of ledgerCompanies.filter(c=>c.name.toLocaleLowerCase().includes(q)))ledgerOption(select,c.id,c.name+' · 잔액 '+won(c.balance));
+    if([...select.options].some(o=>o.value===String(preferred)))select.value=preferred;
+  }
+  async function ledgerApi(params,payload){
+    const token=driverToken;
+    if(!token||token!==ledgerOwner)throw Error('센터 연결을 확인하세요.');
+    const response=await fetch(DRIVER_API_BASE+'ledger'+(params?'?'+new URLSearchParams(params):''),{
+      method:payload?'POST':'GET',headers:{Authorization:'Bearer '+token,...(payload?{'Content-Type':'application/json'}:{})},
+      credentials:'omit',cache:'no-store',...(payload?{body:JSON.stringify(payload)}:{})
+    });
+    const result=await response.json().catch(()=>null);
+    if(token!==driverToken||token!==ledgerOwner)throw Error('센터 연결이 변경되었습니다.');
+    if(!response.ok||!result?.ok)throw Error(result?.error||(response.status===404?'서버 driver.py 업데이트 및 재시작이 필요합니다.':'장부 요청 실패'));
+    return result;
+  }
+  function ledgerLock(){
+    const disabled=ledgerBusy;
+    for(const el of $('ledgerDialog').querySelectorAll('input,select,button'))if(el.id!=='ledgerClose')el.disabled=disabled;
+    $('ledgerClose').disabled=disabled;
+    if(!disabled)$('ledgerEntryForm').querySelector('button[type=submit]').disabled=!$('ledgerCompany').value;
+  }
+  async function ledgerLoad(preferred=$('ledgerCompany').value){
+    const seq=++ledgerRequest,day=$('ledgerDate').value;
+    $('ledgerStatus').textContent='장부 조회 중…';
+    $('ledgerSummary').replaceChildren();$('ledgerEntries').replaceChildren();
+    $('ledgerStop').replaceChildren();ledgerOption($('ledgerStop'),'','직접 입력');
+    ledgerBusy=true;ledgerLock();
+    try{
+      const result=await ledgerApi({date:day,company:preferred});
+      if(seq!==ledgerRequest||!$('ledgerDialog').open)return;
+      ledgerCompanies=result.companies;ledgerChoices(preferred);
+      const c=ledgerCompanies.find(c=>String(c.id)===$('ledgerCompany').value);
+      if(c){
+        const summary=document.createElement('p');
+        summary.textContent='전월 이월 '+won(c.opening)+' / 이번 달 배송료 '+won(c.charges)+' / 수금 '+won(c.received)+' / 월말 잔액 '+won(c.opening+c.charges-c.received)+' / 전체 잔액 '+won(c.balance);
+        $('ledgerSummary').append(summary);
+      }
+      for(const s of result.stops)ledgerOption($('ledgerStop'),s.id,s.recipient+' · '+s.waybill);
+      for(const e of (c?result.entries:[])){
+        const item=document.createElement('div');item.className='settings-stack';item.style.cssText='padding:10px 0;border-bottom:1px solid currentColor';
+        const line=document.createElement('strong');line.textContent=e.entry_date+' · '+({charge:'배송료',cash:'현금',transfer:'계좌이체'}[e.kind])+' · '+won(e.amount)+(e.voided_at?' (취소)':'');
+        const memo=document.createElement('small');memo.textContent=(e.memo||'')+(e.voided_at?' / 취소 사유: '+e.void_reason:'');item.append(line,memo);
+        if(e.has_receipt){const b=document.createElement('button');b.type='button';b.className='secondary-action';b.textContent='영수증 사진';b.onclick=async()=>{
+          try{const token=driverToken;const r=await fetch(DRIVER_API_BASE+'delivery-proof?'+new URLSearchParams({date:e.entry_date,stop_id:e.stop_id,kind:'receipt'}),{headers:{Authorization:'Bearer '+token},cache:'no-store',credentials:'omit'});
+          if(!r.ok||token!==driverToken)throw Error('영수증 조회 실패');const url=URL.createObjectURL(await r.blob());const img=document.createElement('img');img.alt='영수증';img.style.cssText='max-width:100%;max-height:45vh;object-fit:contain';img.onload=()=>URL.revokeObjectURL(url);img.onerror=()=>URL.revokeObjectURL(url);img.src=url;item.append(img);b.disabled=true;}catch(err){$('ledgerStatus').textContent=err.message;}
+        };item.append(b);}
+        if(!e.voided_at){const b=document.createElement('button');b.type='button';b.className='secondary-action';b.textContent='기록 취소';b.onclick=()=>{const reason=prompt('취소 사유를 입력하세요.');if(reason?.trim())void ledgerWrite({action:'void',id:e.id,reason:reason.trim()});};item.append(b);}
+        $('ledgerEntries').append(item);
+      }
+      $('ledgerStatus').textContent=c?'저장된 장부 · '+day.slice(0,7):'업체를 등록하거나 선택하세요.';
+    }catch(e){if(seq===ledgerRequest)$('ledgerStatus').textContent=e.message;}
+    finally{if(seq===ledgerRequest){ledgerBusy=false;ledgerLock();}}
+  }
+  async function ledgerWrite(payload){
+    if(ledgerBusy)return;
+    ledgerBusy=true;ledgerLock();$('ledgerStatus').textContent='저장 중…';
+    try{
+      const result=await ledgerApi(null,payload);
+      if(payload.action==='company'){$('ledgerCompanyName').value='';$('ledgerSearch').value='';}
+      if(payload.action==='entry'){ledgerPending=null;$('ledgerAmount').value='';$('ledgerMemo').value='';}
+      await ledgerLoad(result.company_id||$('ledgerCompany').value);
+    }catch(e){$('ledgerStatus').textContent=e.message+' · 입력을 확인하고 다시 시도하세요.';ledgerBusy=false;ledgerLock();}
+  }
+  function bindLedger(){
+    $('openLedger').onclick=()=>{
+      if(!driverToken){openDriverDialog('centerSettingsDialog');return;}
+      if(ledgerOwner!==driverToken){ledgerPending=null;ledgerOwner=driverToken;}
+      ledgerCompanies=[];$('ledgerSearch').value='';$('ledgerCompanyName').value='';$('ledgerAmount').value='';$('ledgerMemo').value='';$('ledgerCompany').replaceChildren();
+      $('ledgerDate').value=date;$('ledgerKind').value='charge';$('ledgerStopWrap').hidden=false;
+      openDriverDialog('ledgerDialog');void ledgerLoad('');
+    };
+    $('ledgerClose').onclick=()=>$('ledgerDialog').close();
+    $('ledgerDialog').addEventListener('cancel',e=>{if(ledgerBusy)e.preventDefault();});
+    $('ledgerDialog').addEventListener('close',()=>{++ledgerRequest;ledgerBusy=false;ledgerLock();resumeScan();});
+    $('ledgerDate').onchange=() => void ledgerLoad();
+    $('ledgerCompany').onchange=() => void ledgerLoad();
+    $('ledgerSearch').oninput=()=>{const old=$('ledgerCompany').value;ledgerChoices(old);if(old!==$('ledgerCompany').value)void ledgerLoad('');};
+    $('ledgerKind').onchange=()=>{$('ledgerStopWrap').hidden=$('ledgerKind').value!=='charge';};
+    $('ledgerCompanyForm').onsubmit=e=>{e.preventDefault();void ledgerWrite({action:'company',name:$('ledgerCompanyName').value});};
+    $('ledgerEntryForm').onsubmit=e=>{
+      e.preventDefault();const payload={action:'entry',company_id:Number($('ledgerCompany').value),date:$('ledgerDate').value,kind:$('ledgerKind').value,amount:Number($('ledgerAmount').value),memo:$('ledgerMemo').value,stop_id:$('ledgerKind').value==='charge'?$('ledgerStop').value||null:null};
+      if(!payload.company_id)return;
+      const signature=JSON.stringify(payload);
+      if(ledgerPending?.signature!==signature)ledgerPending={signature,id:crypto.randomUUID()};
+      void ledgerWrite({...payload,id:ledgerPending.id});
+    };
+  }
+
   function bind() {
     $('recommendRoute').addEventListener('click',()=>showRouteDialog(null));
     $('recommendRouteMap')?.addEventListener('click',()=>showRouteDialog(round().no));
@@ -1819,6 +1915,7 @@
     });
   }
   bind();
+  bindLedger();
   setInterval(()=>{if(syncPending) void flushDay();else void refreshDay();},3000);
   const initialPage=rememberedPage();
   if(initialPage==='list'||initialPage==='map'){workTab=initialPage;showView('delivery');}
