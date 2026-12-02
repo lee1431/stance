@@ -772,3 +772,124 @@ body[data-page="list"] #backButton,body[data-page="list"] #workScanButton{displa
 .stop-card .stop-address-warning{font-weight:800}
 html[data-theme=dark] .stop-card.address-unresolved{background:#3b1920;border-color:#fb7185}
 html[data-theme=dark] .stop-card.address-unresolved .stop-detail strong,html[data-theme=dark] .stop-card.address-unresolved .stop-address,html[data-theme=dark] .stop-card .stop-address-warning{color:#fda4af}
+
+/* Driver UI refinement: preserve navigation, controls and application logic. */
+:root[data-theme="neo-mint"]{
+  --text-muted:#50677b;
+  --status-done:#167047;
+  --card-shadow:0 2px 8px rgba(15,41,66,.055);
+  --ddsm-completed-bg:#f2f8f5;
+  --ddsm-completed-ink:#286449;
+  --ddsm-neutral-bg:#edf3f4;
+  --ddsm-neutral-ink:#36586a;
+}
+:root[data-theme="dark"]{
+  --ddsm-completed-bg:#172b28;
+  --ddsm-completed-ink:#9ae6b4;
+  --ddsm-neutral-bg:#29394a;
+  --ddsm-neutral-ink:#d5e0eb;
+}
+#app{font-variant-numeric:tabular-nums}
+#app button:focus-visible,#app a:focus-visible,#app select:focus-visible,#app input:focus-visible,
+#app [role=spinbutton]:focus-visible,.sheet-dialog :is(button,a,input,select,textarea):focus-visible{
+  outline:2px solid var(--accent-primary);outline-offset:2px
+}
+#homeScreen.home-screen{gap:12px;padding-top:calc(14px + env(safe-area-inset-top))}
+#homeScreen .home-header{gap:10px}
+#homeScreen .date-button{min-height:48px;text-align:left}
+#homeScreen .date-info strong{font-size:clamp(15px,4vw,19px);line-height:1.35;letter-spacing:-.025em}
+#homeScreen .header-actions{gap:6px}
+#homeScreen .header-actions :is(.theme-toggle,.icon-button){width:44px;height:44px;border-radius:12px}
+#homeScreen .context-row{gap:8px}
+#homeScreen .phone-identity-button{min-height:40px}
+#homeScreen .round-control{padding:10px;gap:8px;border-radius:14px}
+#homeScreen .round-label{font-size:13px;line-height:1.4;padding:1px 2px}
+#homeScreen .round-label #roundScanCount{color:var(--text-secondary);font-weight:750}
+#homeScreen .round-control select{font-size:22px;font-weight:800;letter-spacing:-.02em}
+.scan-page{gap:10px}
+.scan-camera-stage{border-radius:14px;background:#101c28;box-shadow:inset 0 0 0 1px #ffffff18}
+.scan-frame i{border-width:2px;width:25px;height:25px}
+.camera-control{min-height:44px;padding:8px 13px;border-radius:10px;font-size:13px;background:#172333e8}
+#scanDialog #waybillInput{min-height:50px;border-radius:11px;line-height:1.4}
+#scanDialog .scan-form .primary-action{min-height:50px;min-width:76px;font-size:15px;border-radius:11px}
+.scan-status{font-size:13px;line-height:1.5;min-height:20px;padding:0 2px}
+.scan-details{font-size:13px;line-height:1.55;margin:0 2px 3px}
+.recent-heading{padding:6px 2px 2px;font-size:16px}
+.recent-heading span{font-size:12px;font-weight:650}
+.recent-scans{border-radius:14px}
+.recent-scan-row{padding:13px 14px}
+.recent-scan-head{font-size:15px;line-height:1.4}
+.recent-scan-ok{font-size:12px;color:var(--status-done)}
+.recent-address{font-size:13px;color:var(--text-secondary);line-height:1.5}
+.recent-meta{font-size:12px;line-height:1.4}
+.bottom-nav{gap:6px;box-shadow:0 -2px 12px #0f29420a}
+.bottom-nav button{font-size:12px;line-height:1.3;gap:3px;border-radius:11px}
+.bottom-nav button[aria-pressed=true]{font-weight:800}
+body[data-page="list"] #deliveryScreen{padding-top:calc(14px + env(safe-area-inset-top))}
+body[data-page="list"] .work-heading h2{font-size:22px;line-height:1.3;letter-spacing:-.035em}
+body[data-page="list"] .work-heading span{font-size:13px;line-height:1.45}
+body[data-page="list"] .theme-toggle-work{width:44px;height:44px}
+.delivery-round-toolbar label{font-size:13px;font-weight:700}
+.delivery-round-toolbar select{min-height:44px;font-size:14px;border-radius:10px}
+.progress-wrap{border-radius:14px;padding:15px;margin:12px 0;box-shadow:none}
+.progress-heading strong{font-size:16px;font-weight:800}
+.progress-heading span{font-size:13px;color:var(--text-secondary)}
+.progress-track{height:7px;margin-top:11px;background:var(--ddsm-neutral-bg)}
+.list-heading{margin:15px 2px 9px;align-items:baseline}
+.list-heading span{font-size:12px}
+.stop-list{gap:10px}
+.stop-card{padding:13px;border-radius:14px;box-shadow:none}
+.stop-top{gap:10px}
+.stop-number{width:35px;height:35px;border-radius:10px;font-size:16px;line-height:1;font-weight:800}
+.stop-detail strong{font-size:16px;line-height:1.4;letter-spacing:-.02em}
+.stop-detail span{font-size:12px;line-height:1.5;margin-top:4px}
+.stop-detail .stop-address{font-size:14px;color:var(--text-secondary);line-height:1.5}
+.status-tag{font-size:11px;line-height:1.35;padding:5px 7px;white-space:nowrap}
+.stop-card.done:not(.address-unresolved){background:var(--ddsm-completed-bg)}
+.stop-card.done .stop-number,.stop-card.done .status-tag{color:var(--ddsm-completed-ink)}
+.stop-card.done .stop-detail strong{color:var(--text-secondary)}
+.stop-actions{gap:7px;margin-top:12px}
+.stop-actions button,.stop-actions a{min-height:44px;font-size:13px;border-radius:9px;line-height:1.35;display:flex;align-items:center;justify-content:center;padding:9px 12px}
+.stop-actions button:not(.complete):not(.undo),.stop-actions a{background:var(--ddsm-neutral-bg);color:var(--ddsm-neutral-ink)}
+.stop-actions .undo{background:transparent;color:var(--ddsm-completed-ink);border:1px solid var(--border-card)}
+.stop-card.address-unresolved .stop-detail strong,.stop-card.address-unresolved .stop-address{color:#991b1b}
+html[data-theme=dark] .stop-card.address-unresolved .stop-detail strong,html[data-theme=dark] .stop-card.address-unresolved .stop-address{color:#fda4af}
+.map-controls button,.map-route-recommend{border-radius:11px;box-shadow:0 2px 8px #18263020;font-weight:750}
+#mapPopup{border-radius:15px;box-shadow:0 4px 20px #10243930;padding:11px}
+#mapPopup .map-popup-heading{gap:8px;margin-bottom:9px;padding-bottom:8px;border-bottom:1px solid var(--border-card)}
+#mapPopup .map-popup-name{font-size:15px;line-height:1.4}
+#mapPopup .map-popup-address{font-size:13px;line-height:1.45}
+#mapPopup .wheel-selection{background:var(--accent-soft);border-radius:9px;box-shadow:inset 0 0 0 1px var(--border-strong)}
+#mapPopup .wheel-number{color:var(--text-secondary);opacity:1;font-size:20px}
+#mapPopup .wheel-number.current{font-size:26px;color:var(--accent-soft-text);font-weight:850}
+#mapPopup .map-order-save{font-size:15px}
+#mapPopup .map-popup-actions button,#mapPopup .map-popup-actions a{font-size:15px}
+.map-address-warning{font-size:13px}
+.sheet-dialog:not(.stats-dialog){border-radius:16px;padding:18px}
+.sheet-dialog .dialog-head h2{font-size:20px;font-weight:800;letter-spacing:-.03em}
+.sheet-dialog .close-button{width:44px;height:44px;flex:none;border-radius:10px}
+.sheet-dialog .input-label{font-size:13px;font-weight:700;line-height:1.5}
+.sheet-dialog input:not([type=file]):not([type=checkbox]),.sheet-dialog textarea,.sheet-dialog select{font-size:16px;line-height:1.4;border-radius:10px}
+.sheet-dialog .dialog-footnote{font-size:12px;line-height:1.6}
+.sheet-dialog .primary-action,.sheet-dialog .secondary-action{min-height:48px;border-radius:10px;font-size:14px}
+.driver-menu-row{padding:13px 2px}
+.driver-menu-row small{font-size:12px;line-height:1.5}
+.stats-metric,.stats-overall,.stats-round{border-radius:14px}
+.stats-metric span{font-size:13px}
+.stats-stop{font-size:13px;line-height:1.45}
+.route-recommend-button{font-size:14px;border-radius:11px}
+.ad-banner-message{animation:none;opacity:1}
+@media(max-width:360px){
+  #homeScreen .home-header{gap:6px}
+  #homeScreen .header-actions{gap:4px}
+  #homeScreen .date-button .brand-icon{width:36px;height:36px}
+  #homeScreen .date-meta{font-size:10px}
+  .stop-card{padding:11px}
+  .stop-top{gap:8px}
+  .stop-detail strong{font-size:15px}
+  .stop-detail .stop-address{font-size:13px}
+  .stop-actions button,.stop-actions a{padding:9px 9px}
+}
+@media(prefers-reduced-motion:reduce){
+  #app button,#app a,.sheet-dialog button{transition:none}
+}
