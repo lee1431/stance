@@ -13,7 +13,7 @@
   <script src="delivery-map.js?v=15-pan-tap" defer></script>
   <script src="waybill.js?v=2-normalized" defer></script>
   <script src="center-link.js?v=3-code" defer></script>
-  <script src="app.js?v=51-wheel-tap" defer></script>
+  <script src="app.js?v=52-proof-device-copy" defer></script>
   <script src="theme.js?v=1" defer></script>
   <script src="motion.js?v=1" defer></script>
 </head>
@@ -166,7 +166,7 @@
       <button id="receiptRemove" class="proof-remove-action" type="button" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 7h16M9 7V4h6v3M6 7l1 14h10l1-14M10 11v6m4-6v6"/></svg><span>영수증 제외</span></button>
       <p id="receiptStatus" class="dialog-footnote proof-status" role="status">영수증이 없으면 건너뛰세요.</p>
     </section>
-    <label class="proof-device-option"><input id="proofDeviceCopy" type="checkbox"><span>기기에도 사진 파일 저장</span></label>
+    <label class="proof-device-option"><input id="proofDeviceCopy" type="checkbox" checked><span>촬영한 사진 기기에도 저장</span></label>
     <div class="proof-footer"><button id="proofSave" class="primary-action full-width" type="button" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m5 12 4 4L19 6"/></svg><span>사진 저장 및 배송 완료</span></button></div>
   </dialog>
   <dialog id="proofViewDialog" class="sheet-dialog" aria-labelledby="proofViewTitle">
