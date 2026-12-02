@@ -10,7 +10,7 @@
   let onSelect = null, onGeocoded = null, geocodeGeneration = 0;
   let failed = new Set();
   let onLongPress=null,onDismiss=null,onViewport=null,draftMarker=null,lastMarkerClick=0,lastLongPress=0;
-  let pointer=null;
+  let pointer=null, lastDirectTap=null;
   let locationSignature='';
   let locationMarker=null,locationWatch=null,locationEpoch=0,locationPoint=null,locationCenterPending=false;
   let renderedSignature='';
@@ -60,7 +60,7 @@
     const number = group.length>1?orderLabel(group):String(stop.position);
     const name=group.length>1?group.length+'건':recipientName(stop);
     const content = '<div class="ddsm-map-marker' + (complete ? ' is-done' : '')
-      + '" style="--marker-color:' + color + '" title="' + escapeHtml(group.length>1?groupTitle(group):markerTitle(stop)) + '">'
+      + '" data-ddsm-marker="' + escapeHtml(key(stop)) + '" style="--marker-color:' + color + '" title="' + escapeHtml(group.length>1?groupTitle(group):markerTitle(stop)) + '">'
       + '<span class="ddsm-map-pin-order" style="max-width:76px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:'+(number.length>7?'12':'17')+'px">' + escapeHtml(number) + '</span>'
       + '<span class="ddsm-map-pin-name">' + escapeHtml(name) + '</span>'
       + '</div>';
@@ -137,6 +137,23 @@
       },{enableHighAccuracy:true,maximumAge:5000,timeout:12000});
     }catch(_){stopLocation();notify('위치 서비스를 사용할 수 없습니다.');}
   }
+  // Use the visible HTML marker as a second input path if the SDK loses
+  // its synthetic click after a touch pan. Never intercept map gestures.
+  function markerAt(canvas,x,y){
+    const el=document.elementFromPoint(x,y)?.closest?.('[data-ddsm-marker]');
+    const id=el?.getAttribute('data-ddsm-marker');
+    return el&&canvas.contains(el)&&markers.has(id)?id:null;
+  }
+  function selectMarker(id,direct=false){
+    const group=markerGroups.get(id);
+    if(!active||!group?.length||typeof onSelect!=='function')return;
+    const now=Date.now();
+    if(!direct&&(now-lastLongPress<=500||(lastDirectTap?.id===id&&now-lastDirectTap.at<700)))return;
+    if(direct)lastDirectTap={id,at:now};
+    lastMarkerClick=now;userInteracted=true;
+    const chosen=group.find(x=>x.status!=='done')||group[0];
+    onSelect(chosen.id,chosen.roundNo,group.map(x=>x.id));
+  }
   function draw(stops, roundNo) {
     if (!map) return;
     const keep = new Set();
@@ -150,9 +167,7 @@
       let marker = markers.get(id);
       if (!marker) {
         marker = new maps.Marker({ map, position: coords, icon: icon(s,group), clickable: true, title: group.length>1?groupTitle(group):markerTitle(s) });
-        maps.Event.addListener(marker, 'click', () => {
-          if (active && typeof onSelect === 'function' && Date.now()-lastLongPress>500) {lastMarkerClick=Date.now();userInteracted=true;const current=markerGroups.get(id)||[s];const chosen=current.find(x=>x.status!=='done')||current[0];onSelect(chosen.id,chosen.roundNo,current.map(x=>x.id));}
-        });
+        maps.Event.addListener(marker, 'click', () => selectMarker(id));
         markers.set(id, marker);
       } else {
         // Changing an icon recreates its hit target in the SDK. Keep unchanged
@@ -196,7 +211,8 @@
       zoomControlOptions: { position: n.Position.TOP_RIGHT },
       mapDataControl: false, scaleControl: false, logoControl: true
     });
-    n.Event.addListener(map,'dragstart',()=>{userInteracted=true;locationCenterPending=false;pointer=null;});
+    n.Event.addListener(map,'dragstart',()=>{userInteracted=true;locationCenterPending=false;pointer=null;onDismiss?.();});
+    n.Event.addListener(map,'dragend',()=>{pointer=null;});
     n.Event.addListener(map,'bounds_changed',()=>onViewport?.());
     n.Event.addListener(map,'idle',()=>onViewport?.());
     n.Event.addListener(map,'click',()=>{if(Date.now()-lastMarkerClick>300&&Date.now()-lastLongPress>500)onDismiss?.();});
@@ -204,14 +220,21 @@
     canvas.addEventListener('pointerdown',e=>{
       userInteracted=true;locationCenterPending=false;
       if(!e.isPrimary||e.button!==0){pointer=null;return;}
-      pointer={id:e.pointerId,x:e.clientX,y:e.clientY,t:performance.now()};
+      lastDirectTap=null;
+      pointer={id:e.pointerId,x:e.clientX,y:e.clientY,t:performance.now(),marker:markerAt(canvas,e.clientX,e.clientY)};
     },true);
     canvas.addEventListener('pointermove',e=>{if(pointer&&Math.hypot(e.clientX-pointer.x,e.clientY-pointer.y)>12)pointer=null;},true);
     canvas.addEventListener('pointercancel',()=>{pointer=null;},true);
     canvas.addEventListener('lostpointercapture',e=>{if(pointer?.id===e.pointerId)pointer=null;},true);
     canvas.addEventListener('pointerup',e=>{
       const p=pointer;pointer=null;
-      if(!active||!p||p.id!==e.pointerId||performance.now()-p.t<500||Math.hypot(e.clientX-p.x,e.clientY-p.y)>12)return;
+      if(!active||!p||p.id!==e.pointerId||Math.hypot(e.clientX-p.x,e.clientY-p.y)>12)return;
+      // A stationary tap on the same visible marker is valid even after panning.
+      if(p.marker){
+        if(markerAt(canvas,e.clientX,e.clientY)===p.marker)selectMarker(p.marker,true);
+        return;
+      }
+      if(performance.now()-p.t<500)return;
       const r=canvas.getBoundingClientRect();
       const coord=map.getProjection().fromOffsetToCoord(new n.Point(e.clientX-r.left,e.clientY-r.top));
       const point={lat:coord.lat(),lng:coord.lng()};
@@ -320,7 +343,7 @@
     queueGeocodes(stops, date);
   }
   function resetInteraction(){
-    pointer=null;lastMarkerClick=0;lastLongPress=0;
+    pointer=null;lastMarkerClick=0;lastLongPress=0;lastDirectTap=null;
   }
   function resumeInteraction(){
     resetInteraction();
@@ -337,7 +360,7 @@
     active = false;
     ++geocodeGeneration;
     requestQueue = [];
-    clearDraft();stopLocation();pointer=null;
+    clearDraft();stopLocation();resetInteraction();
     selectedSignature = '';renderedSignature='';
   }
   function project(point) {
