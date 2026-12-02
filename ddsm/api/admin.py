@@ -332,13 +332,46 @@ def phone_key(phone):
     return re.sub(r"[^0-9]", "", str(phone or ""))
 
 
+def customer_match(db, name, phone):
+    """Return a verified customer only when the identity is unambiguous."""
+    key, number = compact(name), phone_key(phone)
+    if not key:
+        return None
+    rows = db.execute(
+        "SELECT id,phone_key,destination_id FROM customers WHERE name_key=?", (key,)
+    ).fetchall()
+    if number:
+        exact = [r for r in rows if r["phone_key"] == number]
+        if exact:
+            return exact[0] if len(exact) == 1 else None
+        # A sole explicitly registered customer without a phone can match by name.
+        if len(rows) == 1 and not rows[0]["phone_key"]:
+            return rows[0]
+        return None
+    return rows[0] if len(rows) == 1 else None
+
+
+def apply_customer_to_day(db, target, customer_id):
+    # Do not change historical deliveries or ambiguous matches.
+    for row in db.execute(
+        "SELECT id,business_name,recipient_phone FROM admin_deliveries WHERE delivery_date=?", (target,)
+    ).fetchall():
+        match = customer_match(db, row["business_name"], row["recipient_phone"])
+        if match is not None and match["id"] == customer_id:
+            db.execute("UPDATE admin_deliveries SET destination_id=?,updated_at=CURRENT_TIMESTAMP WHERE id=?",
+                       (match["destination_id"], row["id"]))
+            db.execute("""INSERT INTO recurring_delivery_links(shipment_id,alias_id) VALUES(?,?)
+                          ON CONFLICT(shipment_id) DO UPDATE SET alias_id=excluded.alias_id""",
+                       (row["id"], customer_id))
+
+
 def recurring_destination(db, name, phone):
     """An explicitly confirmed name alias wins only when unambiguous."""
     key = compact(name)
     if not key:
         return False, None
     rows = db.execute(
-        "SELECT phone_key,destination_id FROM recurring_recipients WHERE name_key=?",
+        "SELECT phone_key,destination_id FROM customers WHERE name_key=?",
         (key,)
     ).fetchall()
     number = phone_key(phone)
@@ -375,17 +408,18 @@ def remember_recipient(db, shipment, destination_id):
         return
     number = phone_key(shipment["recipient_phone"])
     db.execute(
-        """INSERT INTO recurring_recipients(name_key,phone_key,recipient_name,destination_id)
+        """INSERT INTO customers(name_key,phone_key,recipient_name,destination_id)
            VALUES (?,?,?,?) ON CONFLICT(name_key,phone_key,destination_id)
            DO UPDATE SET updated_at=CURRENT_TIMESTAMP,recipient_name=excluded.recipient_name""",
         (key, number, name, destination_id)
     )
-    alias_id = db.execute("SELECT id FROM recurring_recipients WHERE name_key=? AND phone_key=? AND destination_id=?",
+    alias_id = db.execute("SELECT id FROM customers WHERE name_key=? AND phone_key=? AND destination_id=?",
                           (key,number,destination_id)).fetchone()[0]
     db.execute("""INSERT INTO recurring_delivery_links(shipment_id,alias_id) VALUES(?,?)
                   ON CONFLICT(shipment_id) DO UPDATE SET alias_id=excluded.alias_id""",
                (shipment["id"],alias_id))
-    # Reuse the verified alias for unresolved name-only rows already imported today.
+    apply_customer_to_day(db, shipment["delivery_date"], alias_id)
+    # Retain the legacy fallback for unresolved name-only rows.
     for row in db.execute(
         """SELECT id,business_name,recipient_phone,source_address FROM admin_deliveries
            WHERE delivery_date=? AND id<>? AND (destination_id IS NULL OR destination_id IN (SELECT id FROM destinations WHERE address_key=\'\' AND lat IS NULL))""",
@@ -400,6 +434,12 @@ def remember_recipient(db, shipment, destination_id):
 
 
 def initialize(db):
+    # Preserve customer IDs and dependent links when upgrading an existing center.
+    tables = {row[0] for row in db.execute(
+        "SELECT name FROM sqlite_master WHERE type='table' AND name IN ('recurring_recipients','customers')"
+    )}
+    if "recurring_recipients" in tables and "customers" not in tables:
+        db.execute("ALTER TABLE recurring_recipients RENAME TO customers")
     db.executescript(
         """CREATE TABLE IF NOT EXISTS destinations (
             id INTEGER PRIMARY KEY,
@@ -418,7 +458,7 @@ def initialize(db):
             destination_id INTEGER NOT NULL REFERENCES destinations(id),
             updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
         );
-        CREATE TABLE IF NOT EXISTS recurring_recipients (
+        CREATE TABLE IF NOT EXISTS customers (
             id INTEGER PRIMARY KEY,
             name_key TEXT NOT NULL,
             phone_key TEXT NOT NULL DEFAULT '',
@@ -427,7 +467,9 @@ def initialize(db):
             updated_at TEXT DEFAULT CURRENT_TIMESTAMP,
             UNIQUE(name_key,phone_key,destination_id)
         );
-        CREATE INDEX IF NOT EXISTS idx_recurring_name ON recurring_recipients(name_key);
+        CREATE INDEX IF NOT EXISTS idx_recurring_name ON customers(name_key);
+        CREATE INDEX IF NOT EXISTS idx_customers_name_phone ON customers(name_key,phone_key);
+        CREATE INDEX IF NOT EXISTS idx_customers_phone ON customers(phone_key);
         CREATE TABLE IF NOT EXISTS import_batches (
             id INTEGER PRIMARY KEY,
             delivery_date TEXT NOT NULL,
@@ -463,7 +505,7 @@ def initialize(db):
         CREATE INDEX IF NOT EXISTS idx_delivery_destination ON admin_deliveries(destination_id);
         CREATE TABLE IF NOT EXISTS recurring_delivery_links (
             shipment_id INTEGER PRIMARY KEY REFERENCES admin_deliveries(id) ON DELETE CASCADE,
-            alias_id INTEGER NOT NULL REFERENCES recurring_recipients(id) ON DELETE CASCADE
+            alias_id INTEGER NOT NULL REFERENCES customers(id) ON DELETE CASCADE
         );
         CREATE INDEX IF NOT EXISTS idx_recurring_delivery_alias ON recurring_delivery_links(alias_id);"""
     )
@@ -690,7 +732,10 @@ def install_admin(app, connect, authenticated_user, throttled, token_digest):
                 waybill = std.get("waybill", "").replace(" ", "")
                 business = std.get("recipient", "").strip()
                 address = std.get("address", "").strip()
-                if name_only_source(business, address):
+                customer = customer_match(db, business, std.get("phone", ""))
+                if customer is not None:
+                    destination_id = customer["destination_id"]
+                elif name_only_source(business, address):
                     handled, destination_id = recurring_destination(db, business, std.get("phone", ""))
                     if not handled:
                         destination_id = destination_id_for(db, business, "")
@@ -733,6 +778,15 @@ def install_admin(app, connect, authenticated_user, throttled, token_digest):
                         import_id=excluded.import_id, updated_at=CURRENT_TIMESTAMP""",
                     params
                 )
+                shipment_id = db.execute(
+                    "SELECT id FROM admin_deliveries WHERE delivery_date=? AND row_key=?", (target, signature)
+                ).fetchone()[0]
+                if customer is not None:
+                    db.execute("""INSERT INTO recurring_delivery_links(shipment_id,alias_id) VALUES(?,?)
+                                  ON CONFLICT(shipment_id) DO UPDATE SET alias_id=excluded.alias_id""",
+                               (shipment_id, customer["id"]))
+                else:
+                    db.execute("DELETE FROM recurring_delivery_links WHERE shipment_id=?", (shipment_id,))
                 if existed:
                     updated += 1
                 else:
@@ -757,8 +811,9 @@ def install_admin(app, connect, authenticated_user, throttled, token_digest):
             ).fetchall()
         return jsonify(ok=True, destinations=[dict(r) for r in rows])
 
+    @app.get("/ddsm/api/admin/customers")
     @app.get("/ddsm/api/admin/recurring-recipients")
-    def admin_recurring_recipients():
+    def admin_customers():
         denied = protected()
         if denied:
             return denied
@@ -766,13 +821,51 @@ def install_admin(app, connect, authenticated_user, throttled, token_digest):
         with closing(connect()) as db:
             rows = db.execute(
                 """SELECT r.id,r.recipient_name,r.phone_key AS phone,d.address,d.lat,d.lng,r.updated_at
-                   FROM recurring_recipients r JOIN destinations d ON d.id=r.destination_id
-                   WHERE r.name_key LIKE ? OR d.address_key LIKE ?
+                   FROM customers r JOIN destinations d ON d.id=r.destination_id
+                   WHERE r.name_key LIKE ? OR d.address_key LIKE ? OR (r.phone_key<>'' AND r.phone_key LIKE ?)
                    ORDER BY r.updated_at DESC,r.id DESC LIMIT 500""",
-                ("%"+query+"%", "%"+query+"%")
+                ("%"+query+"%", "%"+query+"%", "%"+query+"%")
             ).fetchall()
         return jsonify(ok=True, recipients=[dict(row) for row in rows])
 
+    @app.post("/ddsm/api/admin/customers")
+    def admin_create_customer():
+        denied = writable()
+        if denied:
+            return denied
+        data = request.get_json(silent=True) or {}
+        name, phone, address = (data.get(k) for k in ("recipient_name", "phone", "address"))
+        if not all(isinstance(v, str) for v in (name, phone, address)):
+            return jsonify(ok=False, error="업체명, 주소, 전화번호를 확인하세요."), 400
+        name, phone, address = name.strip(), phone.strip(), address.strip()
+        if not compact(name) or not compact(address) or len(name)>160 or len(phone)>40 or len(address)>250:
+            return jsonify(ok=False, error="업체명과 주소를 입력하고 입력 길이를 확인하세요."), 400
+        if phone and (not phone_key(phone) or not re.fullmatch(r"[0-9+() -]+", phone)):
+            return jsonify(ok=False, error="전화번호 형식을 확인하세요."), 400
+        target = data.get("date", "")
+        if target and (not isinstance(target, str) or not valid_date(target)):
+            return jsonify(ok=False, error="날짜가 올바르지 않습니다."), 400
+        with closing(connect()) as db:
+            db.execute("BEGIN IMMEDIATE")
+            key, number = compact(name), phone_key(phone)
+            duplicate = db.execute(
+                """SELECT c.id FROM customers c JOIN destinations d ON d.id=c.destination_id
+                   WHERE c.name_key=? AND c.phone_key=? AND d.address_key=?""",
+                (key, number, compact(address))
+            ).fetchone()
+            if duplicate:
+                return jsonify(ok=False, error="이미 등록된 고객입니다."), 409
+            chosen = destination_id_for(db, name, address)
+            customer_id = db.execute(
+                "INSERT INTO customers(name_key,phone_key,recipient_name,destination_id) VALUES(?,?,?,?)",
+                (key, number, name, chosen)
+            ).lastrowid
+            if target:
+                apply_customer_to_day(db, target, customer_id)
+            db.commit()
+        return jsonify(ok=True, customer_id=customer_id, destination_id=chosen), 201
+
+    @app.post("/ddsm/api/admin/customers/<int:alias_id>/update")
     @app.post("/ddsm/api/admin/recurring-recipients/<int:alias_id>/update")
     def admin_update_recurring(alias_id):
         denied = writable()
@@ -787,6 +880,9 @@ def install_admin(app, connect, authenticated_user, throttled, token_digest):
             return jsonify(ok=False, error="고객명 또는 입력 길이를 확인하세요."), 400
         if phone and (not phone_key(phone) or not re.fullmatch(r"[0-9+() -]+", phone)):
             return jsonify(ok=False, error="연락처 형식을 확인하세요."), 400
+        target = data.get("date", "")
+        if target and (not isinstance(target, str) or not valid_date(target)):
+            return jsonify(ok=False, error="날짜가 올바르지 않습니다."), 400
         supplied = "lat" in data or "lng" in data
         lat, lng = data.get("lat"), data.get("lng")
         if supplied and (type(lat) not in (int, float) or type(lng) not in (int, float)
@@ -795,7 +891,7 @@ def install_admin(app, connect, authenticated_user, throttled, token_digest):
         with closing(connect()) as db:
             db.execute("BEGIN IMMEDIATE")
             old = db.execute(
-                """SELECT r.*,d.address,d.address_key,d.lat,d.lng FROM recurring_recipients r
+                """SELECT r.*,d.address,d.address_key,d.lat,d.lng FROM customers r
                    JOIN destinations d ON d.id=r.destination_id WHERE r.id=?""", (alias_id,)
             ).fetchone()
             if not old:
@@ -816,7 +912,7 @@ def install_admin(app, connect, authenticated_user, throttled, token_digest):
                         (row["linked_alias"] is None and compact(row["business_name"])==old["name_key"]
                          and phone_key(row["recipient_phone"])==old["phone_key"])]
             exclusive = len(matching)==len(linked) and not db.execute(
-                "SELECT 1 FROM recurring_recipients WHERE destination_id=? AND id<>? LIMIT 1",
+                "SELECT 1 FROM customers WHERE destination_id=? AND id<>? LIMIT 1",
                 (old_id,alias_id)
             ).fetchone()
             chosen = old_id
@@ -836,7 +932,7 @@ def install_admin(app, connect, authenticated_user, throttled, token_digest):
                                   VALUES(?,?,?,?,?) ON CONFLICT(identity_key) DO NOTHING""",
                                (identity,name,address,key,address_key))
                     chosen=db.execute("SELECT id FROM destinations WHERE identity_key=?",(identity,)).fetchone()[0]
-            duplicate=db.execute("""SELECT id FROM recurring_recipients WHERE name_key=? AND phone_key=?
+            duplicate=db.execute("""SELECT id FROM customers WHERE name_key=? AND phone_key=?
                                     AND destination_id=? AND id<>?""",(key,number,chosen,alias_id)).fetchone()
             if duplicate:
                 return jsonify(ok=False,error="동일 고객과 배송지가 이미 등록되어 있습니다. 중복 등록을 해제한 뒤 수정하세요."),409
@@ -847,7 +943,7 @@ def install_admin(app, connect, authenticated_user, throttled, token_digest):
             elif supplied or changed:
                 db.execute("UPDATE destinations SET lat=?,lng=?,last_seen_at=CURRENT_TIMESTAMP WHERE id=?",
                            (lat,lng,chosen))
-            db.execute("""UPDATE recurring_recipients SET recipient_name=?,name_key=?,phone_key=?,
+            db.execute("""UPDATE customers SET recipient_name=?,name_key=?,phone_key=?,
                           destination_id=?,updated_at=CURRENT_TIMESTAMP WHERE id=?""",
                        (name,key,number,chosen,alias_id))
             db.executemany("""INSERT INTO recurring_delivery_links(shipment_id,alias_id) VALUES(?,?)
@@ -863,9 +959,12 @@ def install_admin(app, connect, authenticated_user, throttled, token_digest):
                 source=hashlib.sha256(("address:"+address_key).encode()).hexdigest()
                 db.execute("INSERT INTO destination_aliases(source_key,destination_id) VALUES(?,?) ON CONFLICT(source_key) DO NOTHING",
                            (source,chosen))
+            if target:
+                apply_customer_to_day(db, target, alias_id)
             db.commit()
         return jsonify(ok=True,destination_id=chosen,linked_count=len(matching))
 
+    @app.post("/ddsm/api/admin/customers/<int:alias_id>/remove")
     @app.post("/ddsm/api/admin/recurring-recipients/<int:alias_id>/remove")
     def admin_remove_recurring(alias_id):
         denied = writable()
@@ -873,7 +972,7 @@ def install_admin(app, connect, authenticated_user, throttled, token_digest):
             return denied
         with closing(connect()) as db:
             db.execute("DELETE FROM recurring_delivery_links WHERE alias_id=?", (alias_id,))
-            db.execute("DELETE FROM recurring_recipients WHERE id=?", (alias_id,))
+            db.execute("DELETE FROM customers WHERE id=?", (alias_id,))
             db.commit()
         return jsonify(ok=True)
 
@@ -928,7 +1027,7 @@ def install_admin(app, connect, authenticated_user, throttled, token_digest):
                 )
             # A manually changed destination invalidates a stale explicit recurring association.
             db.execute("""DELETE FROM recurring_delivery_links WHERE shipment_id=? AND alias_id IN
-                          (SELECT id FROM recurring_recipients WHERE destination_id<>?)""",(shipment_id,chosen_id))
+                          (SELECT id FROM customers WHERE destination_id<>?)""",(shipment_id,chosen_id))
             if data.get("remember_recipient") is True:
                 dest = db.execute("SELECT address,lat,lng FROM destinations WHERE id=?", (chosen_id,)).fetchone()
                 if not dest["address"] and (dest["lat"] is None or dest["lng"] is None):
