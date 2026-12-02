@@ -893,3 +893,31 @@ html[data-theme=dark] .stop-card.address-unresolved .stop-detail strong,html[dat
 @media(prefers-reduced-motion:reduce){
   #app button,#app a,.sheet-dialog button{transition:none}
 }
+
+/* Delivery proof: camera-first action hierarchy, no external icon dependency. */
+#proofDialog{width:min(440px,calc(100vw - 24px));box-sizing:border-box}
+#proofDialog .proof-recipient{margin:10px 0 16px;padding:11px 12px;border-radius:10px;background:var(--surface-subtle);border:1px solid var(--border-card);color:var(--text-secondary);font-size:14px;line-height:1.5;overflow-wrap:anywhere}
+#proofDialog .proof-section{padding:0 0 14px;margin:0 0 14px;border-bottom:1px solid var(--border-card)}
+#proofDialog .proof-section-heading{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px}
+#proofDialog .proof-section-heading h3{margin:0;font-size:15px;font-weight:800;line-height:1.4;letter-spacing:-.02em}
+#proofDialog .proof-required,#proofDialog .proof-optional{font-size:11px;font-weight:750;padding:3px 7px;border-radius:6px;white-space:nowrap}
+#proofDialog .proof-required{color:var(--accent-soft-text);background:var(--accent-soft)}
+#proofDialog .proof-optional{color:var(--text-muted);background:var(--surface-subtle)}
+#proofDialog .proof-actions{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(0,1fr);gap:8px}
+#proofDialog .proof-actions button,#proofDialog .proof-remove-action,#proofDialog #proofSave{display:flex;align-items:center;justify-content:center;gap:7px;min-width:0;min-height:52px;padding:9px 8px;font-size:14px;line-height:1.35;font-weight:750;border-radius:10px;box-sizing:border-box}
+#proofDialog svg{width:21px;height:21px;flex:none}
+#proofDialog .proof-camera-action{border:1px solid transparent;background:var(--accent-primary);color:var(--accent-primary-text)}
+#proofDialog .proof-upload-action{border:1px solid var(--border-strong);background:var(--surface-card);color:var(--text-primary)}
+#proofDialog .proof-receipt-section .proof-camera-action{background:var(--accent-soft);border-color:var(--border-card);color:var(--accent-soft-text)}
+#proofDialog .proof-status{margin:8px 0 0;font-size:12px;line-height:1.5;overflow-wrap:anywhere}
+#proofDialog .proof-image{display:block;width:100%;max-height:30dvh;object-fit:contain;margin:10px 0 0;border:1px solid var(--border-card);border-radius:10px;background:var(--surface-subtle);box-sizing:border-box}
+#proofDialog .proof-remove-action{margin-top:8px;min-height:44px;width:100%;border:1px solid var(--border-card);background:var(--surface-card);color:var(--danger);font-size:13px}
+#proofDialog .proof-remove-action svg{width:17px;height:17px}
+#proofDialog .proof-device-option{display:flex;align-items:center;gap:9px;min-height:44px;font-size:13px;color:var(--text-secondary);line-height:1.4;cursor:pointer}
+#proofDialog .proof-device-option input[type=checkbox]{appearance:auto;width:19px;height:19px;min-height:19px;flex:none;margin:0;padding:0;accent-color:var(--accent-primary)}
+#proofDialog .proof-footer{margin-top:8px}
+#proofDialog #proofSave{margin:0;min-height:54px;width:100%;font-size:15px;font-weight:800}
+#proofDialog button:disabled{opacity:.55;cursor:not-allowed}
+#proofDialog #proofSave:disabled{background:var(--btn-disabled-bg);color:var(--btn-disabled-text);opacity:1}
+#proofDialog [hidden]{display:none!important}
+@media(max-width:340px){#proofDialog .proof-actions{gap:6px}#proofDialog .proof-actions button{font-size:13px;gap:5px}#proofDialog .proof-actions svg{width:18px;height:18px}}
