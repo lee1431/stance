@@ -444,18 +444,23 @@
   }
   let proofTarget=null, proofBlob=null, proofUrl='', proofBusy=false, proofGeneration=0;
   let receiptBlob=null,receiptUrl='',receiptGeneration=0,receiptPending=false;
+  let proofSource='',receiptSource='';
+  function updateProofDeviceOption(){
+    const input=$('proofDeviceCopy');
+    if(input)input.closest('label').hidden=proofSource==='upload'&&receiptSource!=='camera';
+  }
   function updateProofSave(){ $('proofSave').disabled=proofBusy||!proofBlob||receiptPending; }
   function clearReceipt(){
-    ++receiptGeneration;receiptBlob=null;receiptPending=false;
+    ++receiptGeneration;receiptBlob=null;receiptPending=false;receiptSource='';updateProofDeviceOption();
     if(receiptUrl)URL.revokeObjectURL(receiptUrl);receiptUrl='';
     $('receiptPreview').hidden=true;$('receiptPreview').removeAttribute('src');$('receiptRemove').hidden=true;
     $('receiptCamera').value='';$('receiptFile').value='';$('receiptStatus').textContent='영수증이 없으면 건너뛰세요.';updateProofSave();
   }
   function clearProof(){
-    ++proofGeneration;proofTarget=null;proofBlob=null;clearReceipt();
+    ++proofGeneration;proofTarget=null;proofBlob=null;proofSource='';clearReceipt();
     if(proofUrl)URL.revokeObjectURL(proofUrl);proofUrl='';
     $('proofPreview').hidden=true;$('proofPreview').removeAttribute('src');
-    $('proofCamera').value='';$('proofFile').value='';$('proofSave').disabled=true;$('proofDeviceCopy').checked=false;
+    $('proofCamera').value='';$('proofFile').value='';$('proofSave').disabled=true;$('proofDeviceCopy').checked=true;updateProofDeviceOption();
   }
   function openProof(stop){
     if(!requireToday())return;
@@ -486,8 +491,9 @@
       throw Error('사진 압축에 실패했습니다.');
     }finally{URL.revokeObjectURL(url);}
   }
-  async function selectProof(file){
+  async function selectProof(file,source){
     if(!file||proofBusy||!proofTarget)return;
+    proofSource=source;updateProofDeviceOption();
     const generation=++proofGeneration;proofBlob=null;$('proofSave').disabled=true;
     if(proofUrl)URL.revokeObjectURL(proofUrl);proofUrl='';
     $('proofPreview').hidden=true;$('proofStatus').textContent='사진 압축 중…';
@@ -498,9 +504,9 @@
       $('proofStatus').textContent='사진 준비 완료 · '+Math.ceil(blob.size/1024)+'KB';updateProofSave();
     }catch(e){if(generation===proofGeneration)$('proofStatus').textContent=e.message;}
   }
-  async function selectReceipt(file){
+  async function selectReceipt(file,source){
     if(!file||proofBusy||!proofTarget)return;
-    clearReceipt();const generation=receiptGeneration;receiptPending=true;updateProofSave();
+    clearReceipt();receiptSource=source;updateProofDeviceOption();const generation=receiptGeneration;receiptPending=true;updateProofSave();
     $('receiptRemove').hidden=false;$('receiptStatus').textContent='영수증 압축 중…';
     try{
       const blob=await compressProof(file,true);
@@ -516,7 +522,7 @@
     const target=proofTarget;
     if(target.date!==date||target.token!==driverToken||target.epoch!==syncEpoch||syncedDate!==date||syncBlocked){$('proofStatus').textContent='연결이 변경되었습니다. 다시 열어 주세요.';return;}
     if(syncBusy||syncPending){$('proofStatus').textContent='기존 작업 동기화 중입니다. 잠시 후 다시 누르세요.';void flushDay();return;}
-    if($('proofDeviceCopy').checked){try{downloadProof(proofBlob,proofFilename(target.date,target.id));if(receiptBlob)downloadProof(receiptBlob,proofFilename(target.date,target.id,'receipt'));}catch(_){toast('기기 다운로드 요청 실패 · 서버 저장은 계속합니다.');}}
+    if($('proofDeviceCopy').checked){try{if(proofSource==='camera')downloadProof(proofBlob,proofFilename(target.date,target.id));if(receiptBlob&&receiptSource==='camera')downloadProof(receiptBlob,proofFilename(target.date,target.id,'receipt'));}catch(_){toast('기기 다운로드 요청 실패 · 서버 저장은 계속합니다.');}}
     proofBusy=true;
     for(const id of ['proofSave','proofClose','proofTake','proofChoose','receiptTake','receiptChoose','receiptRemove'])$(id).disabled=true;
     $('proofStatus').textContent='사진 및 완료 상태 저장 중…';
@@ -612,10 +618,10 @@
     $('mapViewProof').addEventListener('click',()=>{const stop=stops().find(s=>s.id===mapSelected);if(stop)void openViewedProof(stop);});
     $('proofTake').addEventListener('click',()=>$('proofCamera').click());
     $('proofChoose').addEventListener('click',()=>$('proofFile').click());
-    for(const id of ['proofCamera','proofFile'])$(id).addEventListener('change',e=>{const file=e.target.files[0];e.target.value='';void selectProof(file);});
+    for(const id of ['proofCamera','proofFile'])$(id).addEventListener('change',e=>{const file=e.target.files[0];e.target.value='';void selectProof(file,id==='proofCamera'?'camera':'upload');});
     $('receiptTake').addEventListener('click',()=>$('receiptCamera').click());
     $('receiptChoose').addEventListener('click',()=>$('receiptFile').click());
-    for(const id of ['receiptCamera','receiptFile'])$(id).addEventListener('change',e=>{const file=e.target.files[0];e.target.value='';void selectReceipt(file);});
+    for(const id of ['receiptCamera','receiptFile'])$(id).addEventListener('change',e=>{const file=e.target.files[0];e.target.value='';void selectReceipt(file,id==='receiptCamera'?'camera':'upload');});
     $('receiptRemove').addEventListener('click',()=>{if(!proofBusy)clearReceipt();});
     $('proofSave').addEventListener('click',()=>void saveProof());
     $('proofClose').addEventListener('click',()=>{if(!proofBusy)$('proofDialog').close();});
