@@ -50,6 +50,7 @@
     await get('admin/me');currentCenter=center;
     $('centerPanel').hidden=true;$('dashboard').hidden=false;$('changeCenter').hidden=false;
     say('authBadge',center.name);
+    if(customersView){await loadRecurring();return;}
     await loadDay();void loadRecurring();
   }
   async function validateSession(){
@@ -187,7 +188,7 @@
     if(autoLocationWrite)await autoLocationWrite.done.catch(()=>{});
   }
   async function refreshSaved(message){
-    const results=await Promise.allSettled([loadDayWithoutGeocode(),loadRecurring()]);
+    const results=await Promise.allSettled(customersView?[loadRecurring()]:[loadDayWithoutGeocode(),loadRecurring()]);
     const failed=results.filter(r=>r.status==='rejected'||r.value===false);
     say('importStatus',message+(failed.length?' · 목록 갱신 실패: '+(failed[0].reason?.message||'정기배송 목록 조회 실패'):' · 목록 및 지도 갱신 완료'));
     return !failed.length;
@@ -197,7 +198,7 @@
     manualLocationBusy=true;
     try{
       await beforeManualLocation();
-      await post('admin/recurring-recipients/'+row.id+'/update',{...fields,...(point||{})});
+      await post('admin/customers/'+row.id+'/update',{...fields,...(point||{}),date:$('deliveryDate').value});
       recurringEdits.delete(row.id);
       const refreshed=await refreshSaved('정기배송 고객 저장 완료');
       if(!refreshed)say('recurringStatus','저장 완료 · 목록 새로고침이 필요합니다.');
@@ -247,17 +248,30 @@
     }catch(e){say('recurringMapStatus','저장 실패: '+e.message);}
     finally{$('recurringMapSave').disabled=false;$('recurringMapCancel').disabled=false;$('recurringMapSearch').disabled=false;}
   }
+  async function createCustomer(event){
+    event.preventDefault();
+    const btn=$('customerCreateBtn');
+    btn.disabled=true;
+    try{
+      await beforeManualLocation();
+      await post('admin/customers',{recipient_name:$('customerName').value.trim(),address:$('customerAddress').value.trim(),phone:$('customerPhone').value.trim(),date:$('deliveryDate').value});
+      $('customerCreateForm').reset();
+      $('recurringSearch').value='';
+      await refreshSaved('고객 등록 완료');
+    }catch(e){say('recurringStatus','등록 실패: '+e.message);}
+    finally{btn.disabled=false;}
+  }
   async function loadRecurring() {
     try {
-      const result=await get('admin/recurring-recipients?q='+encodeURIComponent($('recurringSearch').value.trim()));
+      const result=await get('admin/customers?q='+encodeURIComponent($('recurringSearch').value.trim()));
       const root=$('recurringBody');root.replaceChildren();
       result.recipients.forEach(row=>{
         const tr=document.createElement('tr');
-        const name=recurringField(row,'recipient_name','수취인명',160);
-        const phone=recurringField(row,'phone','연락처',40);
+        const name=recurringField(row,'recipient_name','업체명',160);
+        const phone=recurringField(row,'phone','전화번호',40);
         const address=recurringField(row,'address','주소',250);
         const fields=()=>({recipient_name:name.input.value.trim(),phone:phone.input.value.trim(),address:address.input.value.trim()});
-        tr.append(name.cell,phone.cell,address.cell);
+        tr.append(name.cell,address.cell,phone.cell);
         const location=document.createElement('td'),pin=document.createElement('button');
         pin.type='button';pin.textContent=valid(row)?'위치 수정':'위치 지정';
         pin.className=valid(row)?'mapped':'missing';pin.addEventListener('click',()=>void openRecurringMap(row,fields()));
@@ -272,7 +286,7 @@
         });
         remove.addEventListener('click',async()=>{
           if(manualLocationBusy||!confirm('이 고객의 자동 참조 등록을 해제할까요?'))return;
-          try{await post('admin/recurring-recipients/'+row.id+'/remove',{});recurringEdits.delete(row.id);await loadRecurring();}
+          try{await post('admin/customers/'+row.id+'/remove',{});recurringEdits.delete(row.id);await loadRecurring();}
           catch(e){say('recurringStatus',e.message);}
         });
         actions.append(save,remove);td.append(actions);tr.append(td);root.append(tr);
@@ -382,6 +396,7 @@
   }
   let liveRows=[],liveDate='',liveDriver='',liveFilter='all',liveBusy=false,liveMap=null,liveMapSdk=null,livePins=[],liveMapSeq=0,liveFitKey='',liveDetailSeq=0;
   const liveView=new URLSearchParams(location.search).get('view')==='live';
+  const customersView=new URLSearchParams(location.search).get('view')==='customers';
   function liveElement(tag,cls,value){const el=document.createElement(tag);if(cls)el.className=cls;if(value!==undefined)el.textContent=String(value);return el;}
   function liveButton(label,action){const b=liveElement('button','',label);b.type='button';b.addEventListener('click',action);return b;}
   function filteredLive(){return liveRows.filter(r=>(!liveDriver||String(r.user_id)===liveDriver)&&(liveFilter==='all'||r.status===liveFilter));}
@@ -817,7 +832,8 @@
   function bind(){
     let collapsed=false;
     try{collapsed=sessionStorage.getItem('ddsm:admin:recurring-collapsed:v1')==='1';}catch(_){}
-    setRecurringCollapsed(collapsed);
+    setRecurringCollapsed(customersView?false:collapsed);
+    $('customerCreateForm').addEventListener('submit',createCustomer);
     $('toggleRecurring').addEventListener('click',()=>setRecurringCollapsed(!$('recurringContent').hidden));
     $('deliveryDate').value=dateString();
     $('centerLoginForm').addEventListener('submit',openCenter);
@@ -834,10 +850,11 @@
     $('liveStatusFilter').addEventListener('change',e=>{liveFilter=e.target.value;renderLive();});
     $('liveDetailClose').addEventListener('click',()=>$('liveDetailDialog').close());
     $('liveDetailDialog').addEventListener('close',()=>{++liveDetailSeq;$('liveDetailFields').replaceChildren();$('liveDetailPhoto').onclick=null;$('liveDetailReceipt').onclick=null;});
+    if(customersView){document.body.classList.add('customers-view');document.querySelector('h1').textContent='고객정보';}
     if(liveView){
       document.body.classList.add('live-view');document.querySelector('h1').textContent='기사별 배송현황 LIVE';
     }
-    const refreshLiveStatus=()=>{if(authToken&&!document.hidden&&!liveBusy&&!$('dashboard').hidden)void loadDeliveryStatus();};
+    const refreshLiveStatus=()=>{if(!customersView&&authToken&&!document.hidden&&!liveBusy&&!$('dashboard').hidden)void loadDeliveryStatus();};
     setInterval(refreshLiveStatus,60000);
     document.addEventListener('visibilitychange',refreshLiveStatus);
     $('adminProofClose').addEventListener('click',()=>$('adminProofDialog').close());
