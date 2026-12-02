@@ -341,7 +341,9 @@
       renderDayMap();
     }
   }
+  let popupActionTap=null;
   function closeMapPopup() {
+    popupActionTap=null;
     cancelAnimationFrame(wheelFrame); clearTimeout(wheelSettleTimer); wheelFrame=0; wheelSettleTimer=0;
     const drag=wheelDrag;wheelDrag=null;
     if(drag){const wheel=$('orderWheel');try{if(wheel?.hasPointerCapture(drag.id))wheel.releasePointerCapture(drag.id);}catch(_){}}
@@ -681,7 +683,47 @@
       toast('핀과 공용 배송지 저장 완료');
     }catch(e){toast('기사 핀 저장됨 · 공용 주소록 반영 실패: '+e.message);}
   }
+  function bindPopupActionGuard() {
+    // A marker opens its popup during pointerup. A compatibility click from
+    // that same gesture must never activate a newly displayed action.
+    const actionFor=target=>target?.closest?.('#mapPopup button, #mapPopup a, #pinPopup button, #pinPopup a');
+    const activeAction=target=>{
+      const action=actionFor(target);
+      return action&&!action.closest('.map-mini-popup')?.classList.contains('hidden')?action:null;
+    };
+    document.addEventListener('pointerdown',e=>{
+      popupActionTap=null;
+      const action=activeAction(e.target);
+      if(action&&e.isPrimary!==false&&e.button===0){
+        popupActionTap={action,id:e.pointerId,x:e.clientX,y:e.clientY,ended:false};
+      }
+    },true);
+    document.addEventListener('pointermove',e=>{
+      const tap=popupActionTap;
+      if(tap&&tap.id===e.pointerId&&Math.hypot(e.clientX-tap.x,e.clientY-tap.y)>12)popupActionTap=null;
+    },true);
+    document.addEventListener('pointerup',e=>{
+      const tap=popupActionTap;
+      if(!tap||tap.id!==e.pointerId)return;
+      const hit=typeof document.elementFromPoint==='function'?document.elementFromPoint(e.clientX,e.clientY):e.target;
+      if(activeAction(hit)!==tap.action||Math.hypot(e.clientX-tap.x,e.clientY-tap.y)>12)popupActionTap=null;
+      else tap.ended=true;
+    },true);
+    document.addEventListener('pointercancel',()=>{popupActionTap=null;},true);
+    document.addEventListener('click',e=>{
+      const action=actionFor(e.target);
+      if(!action)return;
+      const tap=popupActionTap;popupActionTap=null;
+      // Keyboard and assistive-technology activation does not have a pointer.
+      if(e.detail===0&&!e.pointerType)return;
+      if(tap?.ended&&tap.action===action&&activeAction(action)===action)return;
+      e.preventDefault();e.stopImmediatePropagation();
+    },true);
+    window.addEventListener('blur',()=>{popupActionTap=null;});
+    document.addEventListener('visibilitychange',()=>{if(document.hidden)popupActionTap=null;});
+  }
   function bindMapWheel() {
+    bindPopupActionGuard();
     bindProof();
     const wheel=$('orderWheel');
     const cancel=()=>{cancelAnimationFrame(wheelFrame);clearTimeout(wheelSettleTimer);wheelFrame=0;wheelSettleTimer=0;};
