@@ -13,7 +13,7 @@
   <script src="delivery-map.js?v=15-pan-tap" defer></script>
   <script src="waybill.js?v=2-normalized" defer></script>
   <script src="center-link.js?v=3-code" defer></script>
-  <script src="app.js?v=50-address-warning" defer></script>
+  <script src="app.js?v=51-wheel-tap" defer></script>
   <script src="theme.js?v=1" defer></script>
   <script src="motion.js?v=1" defer></script>
 </head>
@@ -106,7 +106,7 @@
             <div id="mapPopup" class="map-mini-popup hidden" role="group" aria-label="배송지 조작">
               <div class="map-popup-heading"><strong id="mapPopupName" class="map-popup-name"></strong><span id="mapPopupAddress" class="map-popup-address"></span></div>
               <select id="mapGroupSelect" class="map-group-select hidden" aria-label="중첩 배송지 선택"></select>
-              <div id="orderWheel" class="order-wheel" role="spinbutton" tabindex="0" aria-label="배송 순번 (좌우로 이동)" aria-orientation="horizontal" aria-valuemin="1" aria-valuemax="1" aria-valuenow="1">
+              <div id="orderWheel" class="order-wheel" role="spinbutton" tabindex="0" aria-label="배송 순번 (숫자 터치 또는 좌우 이동)" aria-orientation="horizontal" aria-valuemin="1" aria-valuemax="1" aria-valuenow="1">
                 <div class="wheel-selection"></div><div id="wheelNumbers" class="wheel-numbers"></div>
               </div>
               <button id="mapOrderSave" class="map-order-save" type="button">순번 변경</button>

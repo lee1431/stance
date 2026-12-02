@@ -127,8 +127,32 @@ w.eval(read('waybill.js'));w.eval(read('center-link.js'));w.eval(read('app.js'))
   mapState.callbacks.onSelect(mapState.stops[2].id,1);
   assert.ok(!$('mapPopup').classList.contains('hidden'));
   assert.equal($('orderWheel').getAttribute('aria-valuenow'),'3');
-  $('orderWheel').dispatchEvent(new w.WheelEvent('wheel',{deltaY:40,bubbles:true,cancelable:true}));
-  assert.equal($('orderWheel').getAttribute('aria-valuenow'),'1','wheel wraps');
+  const orderWheel=$('orderWheel');
+  orderWheel.setPointerCapture=()=>{};
+  const pointer=(type,x,y=25)=>{
+    const event=new w.MouseEvent(type,{clientX:x,clientY:y,button:0,bubbles:true,cancelable:true});
+    Object.defineProperty(event,'pointerId',{value:1});
+    orderWheel.dispatchEvent(event);
+  };
+  const tapOffset=offset=>{
+    Array.from($('wheelNumbers').children).forEach((number,i)=>{
+      number.getBoundingClientRect=()=>({left:i*52-42,right:(i+1)*52-42,top:0,bottom:54});
+    });
+    const x=(3+offset)*52-16;
+    pointer('pointerdown',x);
+    pointer('pointermove',x+2); // small touch jitter must still be a tap
+    pointer('pointerup',x+2);
+  };
+  tapOffset(-1);
+  assert.equal(orderWheel.getAttribute('aria-valuenow'),'2','tap left visible number');
+  tapOffset(1);
+  assert.equal(orderWheel.getAttribute('aria-valuenow'),'3','tap right visible number');
+  orderWheel.dispatchEvent(new w.WheelEvent('wheel',{deltaY:40,bubbles:true,cancelable:true}));
+  assert.equal(orderWheel.getAttribute('aria-valuenow'),'1','wheel wraps');
+  tapOffset(1);
+  assert.equal(orderWheel.getAttribute('aria-valuenow'),'2','tap after scrolling');
+  tapOffset(-1);
+  assert.equal($('mapOrderSave').textContent,'1번으로 변경','tap updates confirmation');
   $('mapOrderSave').click();await tick();
   assert.equal(currentDay.rounds[0].stops[0].recipient,'최신 배송지');
   assert.ok($('mapPopup').classList.contains('hidden'));

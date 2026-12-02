@@ -718,12 +718,24 @@
       positionWheel(e.key==='Home'?1:e.key==='End'?Math.max(1,stops().length):Math.round(wheelPosition)+({ArrowLeft:-1,ArrowRight:1,ArrowUp:-1,ArrowDown:1,PageUp:-10,PageDown:10}[e.key]||0));
     });
     wheel.addEventListener('pointerdown',e=>{
-      if(wheelDrag||e.button!==0)return;e.preventDefault();cancel();
-      wheelDrag={id:e.pointerId,start:e.clientX,last:e.clientX,base:wheelPosition,t:performance.now(),v:0};
+      if(wheelDrag||e.button!==0||!canEditDay())return;e.preventDefault();cancel();
+      // The number strip has pointer-events:none. Hit-test its actual visible
+      // positions (including a partially settled scroll) before capturing.
+      const hit=Array.from($('wheelNumbers').children).find(number=>{
+        const rect=number.getBoundingClientRect();
+        return e.clientX>=rect.left&&e.clientX<rect.right&&e.clientY>=rect.top&&e.clientY<rect.bottom;
+      });
+      const tapValue=Number(hit?.textContent);
+      wheelDrag={id:e.pointerId,start:e.clientX,startY:e.clientY,last:e.clientX,base:wheelPosition,t:performance.now(),v:0,
+        tapValue:tapValue>=1&&tapValue<=stops().length?tapValue:null,moved:false};
       wheel.setPointerCapture(e.pointerId);
     });
     wheel.addEventListener('pointermove',e=>{
       if(!wheelDrag||e.pointerId!==wheelDrag.id)return;
+      if(!wheelDrag.moved){
+        if(Math.hypot(e.clientX-wheelDrag.start,e.clientY-wheelDrag.startY)<7)return;
+        wheelDrag.moved=true;
+      }
       const now=performance.now(),dt=Math.max(1,now-wheelDrag.t);
       const velocity=(wheelDrag.last-e.clientX)/WHEEL_ITEM/dt;
       if(e.clientX!==wheelDrag.last)wheelDrag.v=.65*velocity+.35*wheelDrag.v;
@@ -733,8 +745,13 @@
     });
     wheel.addEventListener('pointerup',e=>{
       if(!wheelDrag||e.pointerId!==wheelDrag.id)return;
-      const age=performance.now()-wheelDrag.t,v=age<100?wheelDrag.v*Math.exp(-age/55):0;
-      wheelDrag=null;coast(v);
+      const drag=wheelDrag;
+      wheelDrag=null;
+      if(!drag.moved&&Math.hypot(e.clientX-drag.start,e.clientY-drag.startY)<7&&drag.tapValue!==null){
+        cancel();positionWheel(drag.tapValue);return;
+      }
+      const age=performance.now()-drag.t,v=age<100?drag.v*Math.exp(-age/55):0;
+      coast(v);
     });
     const endDrag=e=>{if(wheelDrag&&e.pointerId===wheelDrag.id){wheelDrag=null;settle();}};
     wheel.addEventListener('pointercancel',endDrag);
