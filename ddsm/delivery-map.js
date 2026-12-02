@@ -10,7 +10,8 @@
   let onSelect = null, onGeocoded = null, geocodeGeneration = 0;
   let failed = new Set();
   let onLongPress=null,onDismiss=null,onViewport=null,draftMarker=null,lastMarkerClick=0,lastLongPress=0;
-  let pointer=null, lastDirectTap=null;
+  let pointer=null;
+  const hasPointerEvents=typeof root.PointerEvent==='function';
   let locationSignature='';
   let locationMarker=null,locationWatch=null,locationEpoch=0,locationPoint=null,locationCenterPending=false;
   let renderedSignature='';
@@ -148,8 +149,9 @@
     const group=markerGroups.get(id);
     if(!active||!group?.length||typeof onSelect!=='function')return;
     const now=Date.now();
-    if(!direct&&(now-lastLongPress<=500||(lastDirectTap?.id===id&&now-lastDirectTap.at<700)))return;
-    if(direct)lastDirectTap={id,at:now};
+    // Modern browsers use the verified DOM tap exclusively. The SDK click
+    // can arrive late after a pan or after the popup has already opened.
+    if(!direct&&(hasPointerEvents||now-lastLongPress<=500))return;
     lastMarkerClick=now;userInteracted=true;
     const chosen=group.find(x=>x.status!=='done')||group[0];
     onSelect(chosen.id,chosen.roundNo,group.map(x=>x.id));
@@ -212,15 +214,13 @@
       mapDataControl: false, scaleControl: false, logoControl: true
     });
     n.Event.addListener(map,'dragstart',()=>{userInteracted=true;locationCenterPending=false;pointer=null;onDismiss?.();});
-    n.Event.addListener(map,'dragend',()=>{pointer=null;});
     n.Event.addListener(map,'bounds_changed',()=>onViewport?.());
     n.Event.addListener(map,'idle',()=>onViewport?.());
-    n.Event.addListener(map,'click',()=>{if(Date.now()-lastMarkerClick>300&&Date.now()-lastLongPress>500)onDismiss?.();});
+    n.Event.addListener(map,'click',()=>{if(!hasPointerEvents&&Date.now()-lastMarkerClick>300&&Date.now()-lastLongPress>500)onDismiss?.();});
     const canvas=$('deliveryMapCanvas');
     canvas.addEventListener('pointerdown',e=>{
       userInteracted=true;locationCenterPending=false;
       if(!e.isPrimary||e.button!==0){pointer=null;return;}
-      lastDirectTap=null;
       pointer={id:e.pointerId,x:e.clientX,y:e.clientY,t:performance.now(),marker:markerAt(canvas,e.clientX,e.clientY)};
     },true);
     canvas.addEventListener('pointermove',e=>{if(pointer&&Math.hypot(e.clientX-pointer.x,e.clientY-pointer.y)>12)pointer=null;},true);
@@ -234,7 +234,7 @@
         if(markerAt(canvas,e.clientX,e.clientY)===p.marker)selectMarker(p.marker,true);
         return;
       }
-      if(performance.now()-p.t<500)return;
+      if(performance.now()-p.t<500){if(!markerAt(canvas,e.clientX,e.clientY))onDismiss?.();return;}
       const r=canvas.getBoundingClientRect();
       const coord=map.getProjection().fromOffsetToCoord(new n.Point(e.clientX-r.left,e.clientY-r.top));
       const point={lat:coord.lat(),lng:coord.lng()};
@@ -343,7 +343,7 @@
     queueGeocodes(stops, date);
   }
   function resetInteraction(){
-    pointer=null;lastMarkerClick=0;lastLongPress=0;lastDirectTap=null;
+    pointer=null;lastMarkerClick=0;lastLongPress=0;
   }
   function resumeInteraction(){
     resetInteraction();
