@@ -184,6 +184,27 @@
     return item && Number.isFinite(item.lat) && Number.isFinite(item.lng)
       && item.lat >= -90 && item.lat <= 90 && item.lng >= -180 && item.lng <= 180;
   }
+  function addressIssue(stop) {
+    if (!clean(stop.address, 250)) return '주소 미입력';
+    if (!validCoordinates(stop)) return '주소 불분명 · 좌표 미확인';
+    return '';
+  }
+  function updateAddressWarning() {
+    const warning = $('mapAddressWarning');
+    if (!warning) return;
+    const missing = stops().filter(stop => addressIssue(stop)).length;
+    warning.textContent = missing ? '❗ 주소 불분명 ' + missing + '건' : '';
+    warning.classList.toggle('hidden', !missing);
+  }
+  function updateStopAddressWarning(card, stop) {
+    const issue = addressIssue(stop);
+    card.classList.toggle('address-unresolved', Boolean(issue));
+    const label = card.querySelector('.stop-address-warning');
+    if (label) {
+      label.textContent = issue ? '❗ ' + issue : '';
+      label.classList.toggle('hidden', !issue);
+    }
+  }
   function updateAddressMap() {
     if (!window.DDSM_NaverMap) return;
     const address = clean($('addressInput').value, 250);
@@ -313,6 +334,10 @@
       document.querySelectorAll('#stopList a[data-navigation-stop-id]').forEach(link => {
         if (link.dataset.navigationStopId === String(id)) configureNavigationLink(link, stop);
       });
+      document.querySelectorAll('#stopList [data-address-stop-id]').forEach(card => {
+        if (round().no === roundNo && card.dataset.addressStopId === String(id)) updateStopAddressWarning(card, stop);
+      });
+      updateAddressWarning();
       renderDayMap();
     }
   }
@@ -612,6 +637,8 @@
       picker.setAttribute('aria-label','중첩 배송지 '+members.length+'건 선택');
     }
     $('mapPopupName').textContent=stop.recipient||stop.waybill;
+    const popupAddress = $('mapPopupAddress');
+    if (popupAddress) popupAddress.textContent=stop.address||'주소 미입력';
     $('mapComplete').textContent=stop.status==='done'?'완료 취소':'완료';
     for(const key of ['mapEdit','mapComplete','mapOrderSave'])$(key).disabled=!canEditDay();
     $('orderWheel').style.pointerEvents=canEditDay()?'':'none';
@@ -860,6 +887,7 @@
 
   function renderDelivery() {
     const c = counts();
+    updateAddressWarning();
     const picker = $('deliveryRoundSelect');
     picker.replaceChildren();
     day().rounds.slice().sort((a,b) => a.no - b.no).forEach(r => {
@@ -887,11 +915,13 @@
     stops().forEach((stop, index) => {
       const done = stop.status === 'done';
       const card = node('article', 'stop-card' + (done ? ' done' : ''));
+      card.dataset.addressStopId = String(stop.id);
       const head = node('div', 'stop-top');
       head.append(node('span', 'stop-number', String(index + 1)));
       const detail = node('div', 'stop-detail');
       detail.append(node('strong', '', stop.recipient || '배송건 ' + stop.waybill));
-      detail.append(node('span', '', stop.address || '주소 미입력 · 정보 수정에서 입력하세요'));
+      detail.append(node('span', 'stop-address', stop.address || '주소 미입력 · 정보 수정에서 입력하세요'));
+      detail.append(node('span', 'stop-address-warning hidden', ''));
       detail.append(node('span', '', '운송장 ' + stop.waybill
         + (stop.scannedItems?.length ? ' · 물품 '+stop.scannedItems.join(', ') : '')
         + (stop.memo ? ' · 메모 있음' : '')));
@@ -914,6 +944,7 @@
       }
       if(canEditDay())actions.append(button('수정', '', () => openEdit(stop.id)));
       card.append(actions);
+      updateStopAddressWarning(card, stop);
       root.append(card);
     });
   }
@@ -1862,6 +1893,7 @@
     $('workScanButton').addEventListener('click',()=>showView('home'));
     $('mapTab').addEventListener('click',()=>openWorkTab('map'));
     $('listTab').addEventListener('click',()=>openWorkTab('list'));
+    $('mapAddressWarning')?.addEventListener('click',()=>openWorkTab('list'));
     $('deleteEditStop').addEventListener('click',()=>{const id=editingId;$('editDialog').close();removeStop(id);closeMapPopup();});
     $('backButton').addEventListener('click',()=>showView('home'));
     $('deliveryRoundSelect').addEventListener('change',e=>setSelectedRound(e.target.value));

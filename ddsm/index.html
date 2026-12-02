@@ -7,13 +7,13 @@
   <meta name="description" content="DDSM - Daily, Scan, Delivery. 서버 동기화 기반 배송 스캔 대시보드">
   <title>DDSM | Daily · Scan · Delivery</title>
   <link rel="icon" href="favicon.svg?v=vehicle-20261118" type="image/svg+xml">
-  <link rel="stylesheet" href="style.css?v=50-compact-settings">
+  <link rel="stylesheet" href="style.css?v=51-address-warning">
   <script src="naver-map.js?v=4-address-classification" defer></script>
   <script src="address-utils.js?v=3-attached-units" defer></script>
   <script src="delivery-map.js?v=15-pan-tap" defer></script>
   <script src="waybill.js?v=2-normalized" defer></script>
   <script src="center-link.js?v=3-code" defer></script>
-  <script src="app.js?v=49-date-readonly" defer></script>
+  <script src="app.js?v=50-address-warning" defer></script>
   <script src="theme.js?v=1" defer></script>
   <script src="motion.js?v=1" defer></script>
 </head>
@@ -102,8 +102,9 @@
               <button id="mapRound" class="map-round-button" type="button" aria-label="다음 배송 회차로 변경"><span id="mapRoundLabel">1회차</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16m-4-4 4 4-4 4M20 17H4m4-4-4 4 4 4"/></svg></button>
             </div>
             <button id="recommendRouteMap" type="button" class="map-route-recommend">회차별 루트 추천</button>
+            <button id="mapAddressWarning" type="button" class="map-address-warning hidden" aria-label="주소 불분명 배송 목록 보기" aria-live="polite"></button>
             <div id="mapPopup" class="map-mini-popup hidden" role="group" aria-label="배송지 조작">
-              <strong id="mapPopupName" class="map-popup-name"></strong>
+              <div class="map-popup-heading"><strong id="mapPopupName" class="map-popup-name"></strong><span id="mapPopupAddress" class="map-popup-address"></span></div>
               <select id="mapGroupSelect" class="map-group-select hidden" aria-label="중첩 배송지 선택"></select>
               <div id="orderWheel" class="order-wheel" role="spinbutton" tabindex="0" aria-label="배송 순번 (좌우로 이동)" aria-orientation="horizontal" aria-valuemin="1" aria-valuemax="1" aria-valuenow="1">
                 <div class="wheel-selection"></div><div id="wheelNumbers" class="wheel-numbers"></div>
