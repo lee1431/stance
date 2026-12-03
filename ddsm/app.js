@@ -605,7 +605,7 @@
   }
   function bindDeliverySms(){
     for(const id of ['smsClose','smsSkip'])$(id).addEventListener('click',()=>$('deliverySmsDialog').close());
-    $('deliverySmsDialog').addEventListener('close',()=>{if(!$('deliverySmsDialog').open)resetDeliverySms();recoverMapInteraction();});
+    $('deliverySmsDialog').addEventListener('close',()=>{if(!$('deliverySmsDialog').open)resetDeliverySms();recoverMapInteraction();if(dbmbMode)resumeScan();});
     $('smsType').addEventListener('change',updateSmsText);
     for(const id of ['smsAmount','smsBank','smsAccount','smsHolder'])$(id).addEventListener('input',updateSmsText);
     $('smsCopy').addEventListener('click',()=>void copySms());$('smsOpen').addEventListener('click',openSmsApp);
@@ -628,7 +628,7 @@
     $('proofSave').addEventListener('click',()=>void saveProof());
     $('proofClose').addEventListener('click',()=>{if(!proofBusy)$('proofDialog').close();});
     $('proofDialog').addEventListener('cancel',e=>{if(proofBusy)e.preventDefault();});
-    $('proofDialog').addEventListener('close',()=>{if(!$('proofDialog').open)clearProof();recoverMapInteraction();});
+    $('proofDialog').addEventListener('close',()=>{if(!$('proofDialog').open)clearProof();recoverMapInteraction();if(dbmbMode)resumeScan();});
     $('mapComplete').addEventListener('click',()=>{const stop=stops().find(s=>s.id===mapSelected);if(stop){if(stop.status==='done'){closeMapPopup();setDone(stop.id,false);}else openProof(stop);}});
   }
   function selectMapStop(id, roundNo, groupIds=[]) {
@@ -1342,7 +1342,76 @@
     toast(next + '회차를 만들었습니다.');
   }
 
+  // dBMB uses the same camera stream for reading and proof capture.
+  let dbmbMode=false, dbmbTarget=null, dbmbLookup=false, dbmbCapture=false;
+  function resetDbmb(){
+    dbmbTarget=null;
+    const button=$('dbmbTake');if(button){button.hidden=true;button.disabled=true;}
+  }
+  function bindDbmb(){
+    const mode=document.createElement('button');
+    mode.type='button';mode.id='dbmbMode';mode.textContent='iBMB · 등록 모드';
+    const take=document.createElement('button');
+    take.type='button';take.id='dbmbTake';take.textContent='사진 촬영 및 완료';take.hidden=true;take.disabled=true;
+    $('cameraButton').after(mode,take);
+    mode.addEventListener('click',()=>{
+      if(dbmbLookup||dbmbCapture||proofBusy||scanWorkerActive||pendingScans.length)return;
+      resetDbmb();dbmbMode=!dbmbMode;lastCameraValue='';
+      mode.textContent=dbmbMode?'dBMB · 완료 모드':'iBMB · 등록 모드';
+      $('scanResult').textContent=dbmbMode?'완료할 운송장 바코드를 스캔하세요.':'운송장을 스캔하세요.';
+    });
+    take.addEventListener('click',()=>void captureDbmb());
+  }
+  async function detectDbmb(value,source){
+    if(dbmbTarget||dbmbLookup||dbmbCapture||!dbmbMode||!cameraStream||!canEditDay()||!driverToken||syncedDate!==date||syncBlocked||document.querySelector('dialog[open]'))return;
+    const parsed=window.DDSM_Waybill.parse(value);if(!parsed.valid)return;
+    const context={date,token:driverToken,epoch:syncEpoch,round:round().no,generation:cameraGeneration};
+    const valid=()=>dbmbMode&&cameraStream&&context.generation===cameraGeneration&&context.date===date&&context.token===driverToken&&context.epoch===syncEpoch&&context.round===round().no&&canEditDay();
+    dbmbLookup=true;
+    try{
+      showScanDetails(parsed,date,source);
+      let stop=stops().find(x=>String(x.waybill).replace(/[^0-9]/g,'').slice(0,13)===parsed.master);
+      if(!stop){
+        const detail=await lookupWaybill(parsed.digits,context.date);
+        if(!valid())return;
+        const result=addWaybill(parsed.digits,detail);
+        if(result.error)throw Error(result.error);
+        stop=result.stop;
+      }
+      if(!valid())return;
+      if(stop.status==='done')throw Error('이미 배송 완료된 운송장입니다.');
+      dbmbTarget={...context,id:stop.id};
+      scanReadFeedback();
+      $('scanResult').textContent='인식 완료 · '+(stop.recipient||stop.waybill)+' · 사진을 촬영하세요.';
+      $('dbmbTake').hidden=false;$('dbmbTake').disabled=false;
+    }catch(e){if(valid())$('scanResult').textContent=e.message;}
+    finally{dbmbLookup=false;}
+  }
+  async function captureDbmb(){
+    const target=dbmbTarget,video=$('cameraVideo');
+    if(!target||dbmbCapture||!cameraStream||!video.videoWidth||!video.videoHeight)return;
+    if(target.date!==date||target.token!==driverToken||target.epoch!==syncEpoch||target.round!==round().no||target.generation!==cameraGeneration||!canEditDay()){resetDbmb();return;}
+    const stop=stops().find(x=>x.id===target.id&&x.status!=='done');
+    if(!stop){resetDbmb();return;}
+    dbmbCapture=true;$('dbmbTake').disabled=true;
+    try{
+      const canvas=document.createElement('canvas');canvas.width=video.videoWidth;canvas.height=video.videoHeight;
+      canvas.getContext('2d').drawImage(video,0,0);
+      const file=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',.9));
+      if(!file)throw Error('사진 촬영 실패');
+      if(dbmbTarget!==target||target.generation!==cameraGeneration||target.date!==date||target.token!==driverToken||target.epoch!==syncEpoch||target.round!==round().no)return;
+      stopCamera();openProof(stop);
+      if(!proofTarget||proofTarget.id!==target.id)return;
+      await selectProof(file,'camera');
+      if(proofBlob&&proofTarget?.id===target.id){
+        if(syncPending&&!syncBusy)await flushDay();
+        await saveProof();
+      }
+    }catch(e){$('scanResult').textContent=e.message;}
+    finally{dbmbCapture=false;if(dbmbTarget===target)$('dbmbTake').disabled=false;}
+  }
   function stopCamera() {
+    resetDbmb();
     cameraGeneration++;
     if (nativeTimer !== null) { clearTimeout(nativeTimer); nativeTimer = null; }
     if (zxingControls) { try { zxingControls.stop(); } catch (_) {} zxingControls = null; }
@@ -1362,6 +1431,7 @@
     const now=Date.now();
     if(key===lastCameraValue&&now-lastCameraAt<2500)return;
     lastCameraValue=key;lastCameraAt=now;
+    if(dbmbMode){void detectDbmb(value,source);return;}
     processScan(value,true,source);
   }
   function loadZXing() {
@@ -1446,7 +1516,7 @@
       };
       const detect=()=>{
         if(!current())return;
-        if(video.readyState>=2){
+        if(video.readyState>=2&&!dbmbTarget&&!dbmbLookup&&!dbmbCapture){
           let raw=nativeValue,source='기본 인식';nativeValue=null;
           if(detector&&!nativeBusy){
             nativeBusy=true;
@@ -1989,7 +2059,8 @@
       input.blur();
       input.focus({ preventScroll: true });
     });
-    $('scanForm').addEventListener('submit', e => { e.preventDefault(); processScan($('waybillInput').value); });
+    bindDbmb();
+    $('scanForm').addEventListener('submit', e => { e.preventDefault(); if(dbmbMode){void detectDbmb($('waybillInput').value,'직접 입력');return;} processScan($('waybillInput').value); });
     $('cameraButton').addEventListener('click', () => {
       prepareScanAudio();
       if (cameraStream || zxingControls) stopCamera(); else startCamera();
