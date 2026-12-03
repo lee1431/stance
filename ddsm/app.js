@@ -629,7 +629,7 @@
     $('proofClose').addEventListener('click',()=>{if(!proofBusy)$('proofDialog').close();});
     $('proofDialog').addEventListener('cancel',e=>{if(proofBusy)e.preventDefault();});
     $('proofDialog').addEventListener('close',()=>{if(!$('proofDialog').open)clearProof();recoverMapInteraction();if(dbmbMode)resumeScan();});
-    $('mapComplete').addEventListener('click',()=>{const stop=stops().find(s=>s.id===mapSelected);if(stop){if(stop.status==='done'){closeMapPopup();setDone(stop.id,false);}else openProof(stop);}});
+    $('mapComplete').addEventListener('click',()=>{const stop=stops().find(s=>s.id===mapSelected);if(stop){if(stop.status==='done'){closeMapPopup();setDone(stop.id,false);}else if(dbmbMode)beginDbmb(stop);else openProof(stop);}});
   }
   function selectMapStop(id, roundNo, groupIds=[]) {
     if(round().no!==roundNo||view!=='delivery'||workTab!=='map')return;
@@ -994,7 +994,7 @@
       head.append(node('span', 'status-tag', done ? '완료' : '배송 예정'));
       card.append(head);
       const actions = node('div', 'stop-actions');
-      if(canEditDay())actions.append(button(done ? '완료 취소' : '완료', done ? 'undo' : 'complete', () => done?setDone(stop.id,false):openProof(stop)));
+      if(canEditDay())actions.append(button(done ? '완료 취소' : '완료', done ? 'undo' : 'complete', () => done?setDone(stop.id,false):dbmbMode?beginDbmb(stop):openProof(stop)));
       if(done)actions.append(button('사진 보기','',()=>void openViewedProof(stop)));
       if (stop.address || validCoordinates(stop)) {
         const link = node('a', '');
@@ -1033,7 +1033,7 @@
     document.body.dataset.page=next==='home'?'scan':workTab;
     try{sessionStorage.setItem(PAGE_KEY,document.body.dataset.page);}catch(_){}
     if(next!=='delivery'||workTab!=='map') {closeMapPopup();window.DDSM_DeliveryMap?.pause();}
-    if(next!=='home')stopCamera();
+    if(next!=='home'){dbmbExpected=null;stopCamera();}
     $('homeScreen').classList.toggle('hidden',next!=='home');
     $('deliveryScreen').classList.toggle('hidden',next!=='delivery');
     render();
@@ -1343,7 +1343,14 @@
   }
 
   // dBMB uses the same camera stream for reading and proof capture.
-  let dbmbMode=false, dbmbTarget=null, dbmbLookup=false, dbmbCapture=false;
+  let dbmbMode=false, dbmbTarget=null, dbmbLookup=false, dbmbCapture=false, dbmbExpected=null;
+  function beginDbmb(stop){
+    if(!requireToday()||!driverToken||syncedDate!==date||syncBlocked||scanWorkerActive||pendingScans.length)return;
+    const expected=window.DDSM_Waybill.parse(stop.waybill);if(!expected.valid){toast('선택한 배송 건의 운송장번호가 올바르지 않습니다.');return;}
+    dbmbExpected={id:stop.id,master:expected.master,date,token:driverToken,epoch:syncEpoch,round:round().no};
+    resetDbmb();lastCameraValue='';showView('home');
+    $('scanResult').textContent='검증 대상 · '+(stop.recipient||stop.waybill)+' · '+expected.master;
+  }
   function resetDbmb(){
     dbmbTarget=null;
     const button=$('dbmbTake');if(button){button.hidden=true;button.disabled=true;}
@@ -1356,42 +1363,33 @@
     $('cameraButton').after(mode,take);
     mode.addEventListener('click',()=>{
       if(dbmbLookup||dbmbCapture||proofBusy||scanWorkerActive||pendingScans.length)return;
-      resetDbmb();dbmbMode=!dbmbMode;lastCameraValue='';
+      resetDbmb();dbmbExpected=null;dbmbMode=!dbmbMode;lastCameraValue='';
       mode.textContent=dbmbMode?'dBMB · 완료 모드':'iBMB · 등록 모드';
-      $('scanResult').textContent=dbmbMode?'완료할 운송장 바코드를 스캔하세요.':'운송장을 스캔하세요.';
+      $('scanResult').textContent=dbmbMode?'지도에서 배송지를 선택하고 완료를 누르세요.':'운송장을 스캔하세요.';
     });
     take.addEventListener('click',()=>void captureDbmb());
   }
-  async function detectDbmb(value,source){
-    if(dbmbTarget||dbmbLookup||dbmbCapture||!dbmbMode||!cameraStream||!canEditDay()||!driverToken||syncedDate!==date||syncBlocked||document.querySelector('dialog[open]'))return;
+  function detectDbmb(value,source){
+    if(dbmbTarget||dbmbCapture||!dbmbMode||!cameraStream||!canEditDay()||!driverToken||syncedDate!==date||syncBlocked||document.querySelector('dialog[open]'))return;
+    const expected=dbmbExpected;
+    if(!expected||expected.date!==date||expected.token!==driverToken||expected.epoch!==syncEpoch||expected.round!==round().no){$('scanResult').textContent='지도에서 배송지를 먼저 선택하세요.';return;}
     const parsed=window.DDSM_Waybill.parse(value);if(!parsed.valid)return;
-    const context={date,token:driverToken,epoch:syncEpoch,round:round().no,generation:cameraGeneration};
-    const valid=()=>dbmbMode&&cameraStream&&context.generation===cameraGeneration&&context.date===date&&context.token===driverToken&&context.epoch===syncEpoch&&context.round===round().no&&canEditDay();
-    dbmbLookup=true;
-    try{
-      showScanDetails(parsed,date,source);
-      let stop=stops().find(x=>String(x.waybill).replace(/[^0-9]/g,'').slice(0,13)===parsed.master);
-      if(!stop){
-        const detail=await lookupWaybill(parsed.digits,context.date);
-        if(!valid())return;
-        const result=addWaybill(parsed.digits,detail);
-        if(result.error)throw Error(result.error);
-        stop=result.stop;
-      }
-      if(!valid())return;
-      if(stop.status==='done')throw Error('이미 배송 완료된 운송장입니다.');
-      dbmbTarget={...context,id:stop.id};
-      scanReadFeedback();
-      $('scanResult').textContent='인식 완료 · '+(stop.recipient||stop.waybill)+' · 사진을 촬영하세요.';
-      $('dbmbTake').hidden=false;$('dbmbTake').disabled=false;
-    }catch(e){if(valid())$('scanResult').textContent=e.message;}
-    finally{dbmbLookup=false;}
+    showScanDetails(parsed,date,source);
+    const stop=stops().find(x=>x.id===expected.id&&x.status!=='done');
+    if(!stop||window.DDSM_Waybill.parse(stop.waybill).master!==expected.master){dbmbExpected=null;resetDbmb();$('scanResult').textContent='배송 정보가 변경되었습니다. 다시 선택하세요.';return;}
+    if(parsed.master!==expected.master){
+      $('scanResult').textContent='오배송 경고 · 선택한 운송장과 일치하지 않습니다.';
+      toast('다른 배송 건의 물품입니다.');if(scanVibration&&navigator.vibrate)navigator.vibrate([180,80,180]);return;
+    }
+    dbmbTarget={...expected,generation:cameraGeneration};
+    scanReadFeedback();$('scanResult').textContent='운송장 일치 · '+(stop.recipient||stop.waybill)+' · 사진을 촬영하세요.';
+    $('dbmbTake').hidden=false;$('dbmbTake').disabled=false;
   }
   async function captureDbmb(){
     const target=dbmbTarget,video=$('cameraVideo');
     if(!target||dbmbCapture||!cameraStream||!video.videoWidth||!video.videoHeight)return;
     if(target.date!==date||target.token!==driverToken||target.epoch!==syncEpoch||target.round!==round().no||target.generation!==cameraGeneration||!canEditDay()){resetDbmb();return;}
-    const stop=stops().find(x=>x.id===target.id&&x.status!=='done');
+    const stop=stops().find(x=>x.id===target.id&&x.status!=='done'&&window.DDSM_Waybill.parse(x.waybill).master===target.master);
     if(!stop){resetDbmb();return;}
     dbmbCapture=true;$('dbmbTake').disabled=true;
     try{
@@ -1400,7 +1398,7 @@
       const file=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',.9));
       if(!file)throw Error('사진 촬영 실패');
       if(dbmbTarget!==target||target.generation!==cameraGeneration||target.date!==date||target.token!==driverToken||target.epoch!==syncEpoch||target.round!==round().no)return;
-      stopCamera();openProof(stop);
+      stopCamera();dbmbExpected=null;openProof(stop);
       if(!proofTarget||proofTarget.id!==target.id)return;
       await selectProof(file,'camera');
       if(proofBlob&&proofTarget?.id===target.id){
@@ -2060,7 +2058,7 @@
       input.focus({ preventScroll: true });
     });
     bindDbmb();
-    $('scanForm').addEventListener('submit', e => { e.preventDefault(); if(dbmbMode){void detectDbmb($('waybillInput').value,'직접 입력');return;} processScan($('waybillInput').value); });
+    $('scanForm').addEventListener('submit', e => { e.preventDefault(); if(dbmbMode){$('scanResult').textContent='실물 확인을 위해 카메라로 운송장을 스캔하세요.';return;} processScan($('waybillInput').value); });
     $('cameraButton').addEventListener('click', () => {
       prepareScanAudio();
       if (cameraStream || zxingControls) stopCamera(); else startCamera();
