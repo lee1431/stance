@@ -433,6 +433,28 @@ def remember_recipient(db, shipment, destination_id):
                        (match,row["id"]))
 
 
+def remember_business(db, name, address, delivery_date):
+    """Accumulate source identities without guessing missing addresses."""
+    name = str(name or "").strip()
+    address = str(address or "").strip()
+    if name_only_source(name, address):
+        address = ""
+    def key(value):
+        return re.sub(r"\s+", "", unicodedata.normalize("NFKC", value).casefold())
+    name_key, address_key = key(name), key(address)
+    if not name_key and not address_key:
+        return
+    db.execute(
+        """INSERT INTO business_master
+           (name_key,address_key,business_name,source_address,first_seen,last_seen)
+           VALUES (?,?,?,?,?,?)
+           ON CONFLICT(name_key,address_key) DO UPDATE SET
+           first_seen=MIN(first_seen,excluded.first_seen),
+           last_seen=MAX(last_seen,excluded.last_seen)""",
+        (name_key,address_key,name,address,delivery_date,delivery_date)
+    )
+
+
 def initialize(db):
     # Preserve customer IDs and dependent links when upgrading an existing center.
     tables = {row[0] for row in db.execute(
@@ -507,8 +529,24 @@ def initialize(db):
             shipment_id INTEGER PRIMARY KEY REFERENCES admin_deliveries(id) ON DELETE CASCADE,
             alias_id INTEGER NOT NULL REFERENCES customers(id) ON DELETE CASCADE
         );
-        CREATE INDEX IF NOT EXISTS idx_recurring_delivery_alias ON recurring_delivery_links(alias_id);"""
+        CREATE INDEX IF NOT EXISTS idx_recurring_delivery_alias ON recurring_delivery_links(alias_id);
+        CREATE TABLE IF NOT EXISTS business_master (
+            id INTEGER PRIMARY KEY,
+            name_key TEXT NOT NULL,
+            address_key TEXT NOT NULL,
+            business_name TEXT NOT NULL,
+            source_address TEXT NOT NULL,
+            first_seen TEXT NOT NULL,
+            last_seen TEXT NOT NULL,
+            UNIQUE(name_key,address_key)
+        );"""
     )
+    # Backfill previously imported orders when the master is first installed.
+    if not db.execute("SELECT 1 FROM business_master LIMIT 1").fetchone():
+        for row in db.execute(
+            "SELECT business_name,source_address,delivery_date FROM admin_deliveries"
+        ):
+            remember_business(db, row[0], row[1], row[2])
 
 
 def install_admin(app, connect, authenticated_user, throttled, token_digest):
@@ -732,6 +770,7 @@ def install_admin(app, connect, authenticated_user, throttled, token_digest):
                 waybill = std.get("waybill", "").replace(" ", "")
                 business = std.get("recipient", "").strip()
                 address = std.get("address", "").strip()
+                remember_business(db, business, address, target)
                 customer = customer_match(db, business, std.get("phone", ""))
                 if customer is not None:
                     destination_id = customer["destination_id"]
@@ -793,6 +832,28 @@ def install_admin(app, connect, authenticated_user, throttled, token_digest):
                     added += 1
             db.commit()
         return jsonify(ok=True, date=target, imported=len(parsed), added=added, updated=updated)
+
+    @app.get("/ddsm/api/admin/business-master")
+    def admin_business_master():
+        denied = protected()
+        if denied:
+            return denied
+        query = re.sub(r"\s+", "", unicodedata.normalize("NFKC", request.args.get("q", "")).casefold())[:160]
+        try:
+            offset = max(0, int(request.args.get("offset", "0")))
+        except ValueError:
+            return jsonify(ok=False, error="조회 위치가 올바르지 않습니다."), 400
+        with closing(connect()) as db:
+            args = (query, query)
+            where = "WHERE instr(name_key,?)>0 OR instr(address_key,?)>0"
+            total = db.execute("SELECT COUNT(*) FROM business_master").fetchone()[0]
+            matched = db.execute("SELECT COUNT(*) FROM business_master "+where,args).fetchone()[0]
+            records = db.execute(
+                """SELECT id,business_name,source_address,first_seen,last_seen
+                   FROM business_master """+where+
+                " ORDER BY name_key,address_key,id LIMIT 100 OFFSET ?", (*args,offset)
+            ).fetchall()
+        return jsonify(ok=True,total=total,matched=matched,businesses=[dict(r) for r in records])
 
     @app.get("/ddsm/api/admin/destinations")
     def admin_destinations():

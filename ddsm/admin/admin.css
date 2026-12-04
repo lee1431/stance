@@ -63,3 +63,13 @@
 #deliveryStatusBody td:last-child button{margin:2px;white-space:nowrap}.live-detail-dialog{width:min(680px,94vw);max-height:90dvh;overflow:auto}.live-fields{padding:12px 0;border-top:1px solid #DEE9E4;margin:12px 0}.live-fields h3{font-size:14px;margin:0 0 10px;overflow-wrap:anywhere}.live-fields dl{display:grid;grid-template-columns:minmax(85px,1fr) minmax(0,2fr);gap:8px;margin:0;font-size:13px}.live-fields dt{font-weight:750;color:#52716D;overflow-wrap:anywhere}.live-fields dd{margin:0;overflow-wrap:anywhere;white-space:pre-wrap}#liveDetailFields>button{display:block;width:100%;text-align:left;margin:6px 0}
 
 .customers-link{display:inline-flex;align-items:center;min-height:40px;padding:8px 12px;border-radius:10px;text-decoration:none;background:#087F8C;color:#fff;font-size:13px;font-weight:800}.top-actions{flex-wrap:wrap}.customers-view .customers-link,.customers-view .live-link{display:none}.customers-view .console-link{display:inline-flex}.customers-view #dashboard>section:not(#customersPanel){display:none!important}.customers-view #toggleRecurring{display:none}.customer-form{display:flex;flex-wrap:wrap;align-items:end;gap:10px;margin:15px 0}.customer-form label{display:grid;gap:5px;font-size:12px;font-weight:800;flex:1;min-width:150px}.customer-form label:nth-child(2){flex:2;min-width:min(260px,100%)}.customer-form input{width:100%}
+
+/* Cumulative business master */
+.business-link{display:inline-flex;align-items:center;min-height:40px;padding:8px 12px;border-radius:10px;text-decoration:none;background:#087F8C;color:#fff;font-size:13px;font-weight:800}
+.businesses-view .business-link,.businesses-view .live-link,.businesses-view .customers-link{display:none}
+.businesses-view .console-link{display:inline-flex}
+.businesses-view #dashboard>section:not(#businessPanel){display:none!important}
+.business-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,220px),1fr));gap:10px;margin:14px 0}
+.business-card{display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:7px;text-align:left;min-height:80px;padding:14px;white-space:normal;overflow-wrap:anywhere}
+.business-card strong{font-size:15px}.business-card span{font-size:12px;font-weight:400}.business-card .business-missing{color:#b45309}
+#businessSearch{width:100%;margin:8px 0}

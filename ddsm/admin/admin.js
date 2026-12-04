@@ -50,6 +50,7 @@
     await get('admin/me');currentCenter=center;
     $('centerPanel').hidden=true;$('dashboard').hidden=false;$('changeCenter').hidden=false;
     say('authBadge',center.name);
+    if(businessesView){await loadBusinesses();return;}
     if(customersView){await loadRecurring();return;}
     await loadDay();void loadRecurring();
   }
@@ -397,6 +398,34 @@
   let liveRows=[],liveDate='',liveDriver='',liveFilter='all',liveBusy=false,liveMap=null,liveMapSdk=null,livePins=[],liveMapSeq=0,liveFitKey='',liveDetailSeq=0;
   const liveView=new URLSearchParams(location.search).get('view')==='live';
   const customersView=new URLSearchParams(location.search).get('view')==='customers';
+  const businessesView=new URLSearchParams(location.search).get('view')==='businesses';
+  let businessSeq=0,businessOffset=0,businessTimer;
+  async function loadBusinesses(append=false){
+    const seq=++businessSeq;
+    if(!append){businessOffset=0;$('businessCards').replaceChildren();}
+    $('moreBusinesses').hidden=true;say('businessStatus','업체 목록 조회 중…');
+    try{
+      const result=await get('admin/business-master?q='+encodeURIComponent($('businessSearch').value.trim())+'&offset='+businessOffset);
+      if(seq!==businessSeq)return;
+      const fragment=document.createDocumentFragment();
+      for(const row of result.businesses){
+        const button=document.createElement('button');button.type='button';button.className='business-card';
+        const name=document.createElement('strong');name.textContent=row.business_name||'업체명 미확인';
+        const address=document.createElement('span');address.textContent=row.source_address||'주소 미확인';if(!row.source_address)address.className='business-missing';
+        button.append(name,address);
+        button.addEventListener('click',()=>{
+          say('businessDialogTitle',row.business_name||'업체명 미확인');
+          say('businessDialogAddress',row.source_address||'주소 미확인');
+          say('businessDialogDates','최초 등장: '+row.first_seen+' · 최근 등장: '+row.last_seen);
+          $('businessDialog').showModal();
+        });
+        fragment.append(button);
+      }
+      $('businessCards').append(fragment);businessOffset+=result.businesses.length;
+      say('businessStatus','누적 '+result.total+'개 · 검색 '+result.matched+'개 · 표시 '+businessOffset+'개');
+      $('moreBusinesses').hidden=businessOffset>=result.matched;
+    }catch(e){if(seq===businessSeq)say('businessStatus','업체 목록 조회 실패: '+e.message);}
+  }
   function liveElement(tag,cls,value){const el=document.createElement(tag);if(cls)el.className=cls;if(value!==undefined)el.textContent=String(value);return el;}
   function liveButton(label,action){const b=liveElement('button','',label);b.type='button';b.addEventListener('click',action);return b;}
   function filteredLive(){return liveRows.filter(r=>(!liveDriver||String(r.user_id)===liveDriver)&&(liveFilter==='all'||r.status===liveFilter));}
@@ -850,11 +879,19 @@
     $('liveStatusFilter').addEventListener('change',e=>{liveFilter=e.target.value;renderLive();});
     $('liveDetailClose').addEventListener('click',()=>$('liveDetailDialog').close());
     $('liveDetailDialog').addEventListener('close',()=>{++liveDetailSeq;$('liveDetailFields').replaceChildren();$('liveDetailPhoto').onclick=null;$('liveDetailReceipt').onclick=null;});
+    if(businessesView){
+      document.body.classList.add('businesses-view');document.querySelector('h1').textContent='업체 마스터';
+      $('businessPanel').hidden=false;
+    }
+    $('refreshBusinesses').addEventListener('click',()=>loadBusinesses());
+    $('businessSearch').addEventListener('input',()=>{clearTimeout(businessTimer);++businessSeq;$('moreBusinesses').hidden=true;businessTimer=setTimeout(()=>loadBusinesses(),250);});
+    $('moreBusinesses').addEventListener('click',()=>loadBusinesses(true));
+    $('businessDialogClose').addEventListener('click',()=>$('businessDialog').close());
     if(customersView){document.body.classList.add('customers-view');document.querySelector('h1').textContent='고객정보';}
     if(liveView){
       document.body.classList.add('live-view');document.querySelector('h1').textContent='기사별 배송현황 LIVE';
     }
-    const refreshLiveStatus=()=>{if(!customersView&&authToken&&!document.hidden&&!liveBusy&&!$('dashboard').hidden)void loadDeliveryStatus();};
+    const refreshLiveStatus=()=>{if(!customersView&&!businessesView&&authToken&&!document.hidden&&!liveBusy&&!$('dashboard').hidden)void loadDeliveryStatus();};
     setInterval(refreshLiveStatus,60000);
     document.addEventListener('visibilitychange',refreshLiveStatus);
     $('adminProofClose').addEventListener('click',()=>$('adminProofDialog').close());
