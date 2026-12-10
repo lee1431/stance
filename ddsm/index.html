@@ -7,13 +7,13 @@
   <meta name="description" content="DDSM - Daily, Scan, Delivery. 서버 동기화 기반 배송 스캔 대시보드">
   <title>DDSM | Daily · Scan · Delivery</title>
   <link rel="icon" href="favicon.svg?v=vehicle-20261118" type="image/svg+xml">
-  <link rel="stylesheet" href="style.css?v=53-proof-dialog">
+  <link rel="stylesheet" href="style.css?v=54-company-ledger">
   <script src="naver-map.js?v=4-address-classification" defer></script>
   <script src="address-utils.js?v=3-attached-units" defer></script>
   <script src="delivery-map.js?v=16-verified-tap" defer></script>
   <script src="waybill.js?v=2-normalized" defer></script>
   <script src="center-link.js?v=3-code" defer></script>
-  <script src="app.js?v=53-popup-action-guard" defer></script>
+  <script src="app.js?v=54-company-ledger" defer></script>
   <script src="theme.js?v=1" defer></script>
   <script src="motion.js?v=1" defer></script>
 </head>
@@ -137,6 +137,7 @@
       <button id="scanTab" type="button" aria-pressed="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 8V3h5m8 0h5v5m0 8v5h-5m-8 0H3v-5M7 7v10m3-10v10m4-10v10m3-10v10"/></svg><span>스캔</span></button>
       <button id="mapTab" type="button" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="m3 5 6-2 6 2 6-2v16l-6 2-6-2-6 2zM9 3v16m6-14v16"/></svg><span>지도</span></button>
       <button id="listTab" type="button" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg><span>목록</span></button>
+      <button id="ledgerTab" type="button" aria-haspopup="dialog" aria-controls="ledgerDialog" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="3" width="15" height="18" rx="2"/><path d="M9 3v18m3-13h5m-5 4h5m-5 4h3"/></svg><span>장부</span></button>
     </nav>
   </div>
 
@@ -289,23 +290,42 @@
     </form>
     <p class="dialog-footnote">로그아웃 후 같은 센터에 다시 연결하면 기존 작업을 불러옵니다. 저장되지 않은 작업이 있으면 로그아웃할 수 없습니다.</p>
   </dialog>
-  <dialog id="ledgerDialog" class="sheet-dialog" aria-labelledby="ledgerTitle">
-    <div class="dialog-head"><h2 id="ledgerTitle">업체별 장부관리</h2><button id="ledgerClose" class="close-button" type="button" aria-label="닫기">✕</button></div>
-    <p class="dialog-footnote">이 센터의 내 기기 전용 장부 · 배송료와 수금은 직접 확인 후 기록합니다.</p>
-    <label class="input-label" for="ledgerDate">기록일 / 조회 월</label><input id="ledgerDate" type="date">
-    <form id="ledgerCompanyForm"><label class="input-label" for="ledgerCompanyName">업체 등록</label><input id="ledgerCompanyName" maxlength="100" required placeholder="업체명"><button class="secondary-action full-width" type="submit">업체 추가</button></form>
-    <label class="input-label" for="ledgerSearch">업체 검색</label><input id="ledgerSearch" type="search" placeholder="업체명 검색">
-    <label class="input-label" for="ledgerCompany">업체 선택</label><select id="ledgerCompany"></select>
-    <div id="ledgerSummary" aria-live="polite"></div>
-    <form id="ledgerEntryForm">
-      <label class="input-label" for="ledgerKind">기록 유형</label><select id="ledgerKind"><option value="charge">배송료 발생</option><option value="cash">현금 수금</option><option value="transfer">계좌이체 수금</option></select>
-      <div id="ledgerStopWrap"><label class="input-label" for="ledgerStop">완료 배송 연결 (선택)</label><select id="ledgerStop"><option value="">직접 입력</option></select></div>
-      <label class="input-label" for="ledgerAmount">금액 (원)</label><input id="ledgerAmount" type="number" inputmode="numeric" min="1" max="1000000000" step="1" required>
-      <label class="input-label" for="ledgerMemo">메모</label><input id="ledgerMemo" maxlength="300" placeholder="배송 내용 또는 입금 내역">
-      <button type="submit" class="primary-action full-width">기록 저장</button>
-    </form>
-    <p id="ledgerStatus" class="dialog-footnote" role="status" aria-live="polite"></p>
-    <h3>월간 거래 내역</h3><div id="ledgerEntries"></div>
+  <dialog id="ledgerDialog" class="sheet-dialog ledger-dialog" aria-labelledby="ledgerTitle">
+    <div class="ledger-head">
+      <div class="dialog-head"><div class="ledger-heading"><button id="ledgerBack" class="close-button" type="button" aria-label="업체 목록으로" hidden>←</button><div><small>DDSM · 기사 전용 장부</small><h2 id="ledgerTitle">업체별 장부</h2></div></div><button id="ledgerClose" class="close-button" type="button" aria-label="닫기">✕</button></div>
+      <label class="ledger-date-label" for="ledgerDate"><span>기록일 / 조회 월</span><input id="ledgerDate" type="date" required></label>
+    </div>
+    <div class="ledger-body">
+      <p id="ledgerStatus" class="dialog-footnote ledger-status" role="status" aria-live="polite"></p>
+      <div id="ledgerSummary" class="ledger-summary" aria-live="polite"></div>
+      <section id="ledgerListView" aria-label="업체 목록">
+        <div class="ledger-tools">
+          <label class="sr-only" for="ledgerSearch">업체 검색</label><input id="ledgerSearch" type="search" placeholder="업체명 검색">
+          <div class="ledger-segments" id="ledgerCompanyFilters" aria-label="업체 분류">
+            <button type="button" data-ledger-filter="all" aria-pressed="true">전체 업체</button><button type="button" data-ledger-filter="unpaid" aria-pressed="false">미수 업체</button><button type="button" data-ledger-filter="paid" aria-pressed="false">미수 없음</button>
+          </div>
+        </div>
+        <div class="ledger-section-head"><h3 id="ledgerCompanyCount">등록 업체</h3><span>미수금 높은 순</span></div>
+        <div id="ledgerCompanyList" class="ledger-company-list"></div>
+        <details class="ledger-add-company"><summary>＋ 업체 등록</summary><form id="ledgerCompanyForm"><label class="input-label" for="ledgerCompanyName">업체명</label><input id="ledgerCompanyName" maxlength="100" required placeholder="업체명"><button class="secondary-action full-width" type="submit">업체 추가</button></form></details>
+      </section>
+      <select id="ledgerCompany" hidden aria-label="선택된 업체" tabindex="-1"></select>
+      <section id="ledgerDetailView" aria-label="업체 상세 장부" hidden>
+        <div class="ledger-entry-actions"><button id="ledgerChargeAction" type="button" class="primary-action">＋ 배송료 기록</button><button id="ledgerReceiveAction" type="button" class="secondary-action">＋ 수금 기록</button></div>
+        <form id="ledgerEntryForm" class="ledger-entry-form" hidden>
+          <div class="ledger-section-head"><h3>거래 기록</h3><button id="ledgerEntryClose" type="button" class="ledger-text-action">접기</button></div>
+          <label class="input-label" for="ledgerKind">기록 유형</label><select id="ledgerKind"><option value="charge">배송료 발생</option><option value="cash">현금 수금</option><option value="transfer">계좌이체 수금</option></select>
+          <div id="ledgerStopWrap"><label class="input-label" for="ledgerStop">완료 배송 연결 (선택)</label><select id="ledgerStop"><option value="">직접 입력</option></select></div>
+          <label class="input-label" for="ledgerAmount">금액 (원)</label><input id="ledgerAmount" type="number" inputmode="numeric" min="1" max="1000000000" step="1" required>
+          <label class="input-label" for="ledgerMemo">메모</label><input id="ledgerMemo" maxlength="300" placeholder="배송 내용 또는 입금 내역">
+          <button type="submit" class="primary-action full-width">기록 저장</button>
+        </form>
+        <div class="ledger-segments" id="ledgerEntryFilters" aria-label="거래 유형"><button type="button" data-ledger-filter="all" aria-pressed="true">전체 내역</button><button type="button" data-ledger-filter="charge" aria-pressed="false">배송료</button><button type="button" data-ledger-filter="received" aria-pressed="false">수금</button></div>
+        <div class="ledger-section-head"><h3>날짜별 거래 내역</h3><button id="ledgerToggleDays" type="button" class="ledger-text-action">전체 펼치기</button></div>
+        <div id="ledgerEntries" class="ledger-days"></div>
+      </section>
+      <p class="dialog-footnote">이 센터의 내 기기 전용 장부 · 배송료와 수금은 직접 확인 후 기록합니다.</p>
+    </div>
   </dialog>
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 </body>
