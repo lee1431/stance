@@ -1902,7 +1902,8 @@
   function ledgerEl(tag,cls,text){const el=document.createElement(tag);if(cls)el.className=cls;if(text!==undefined)el.textContent=text;return el;}
   function ledgerCurrent(){return ledgerCompanies.find(c=>String(c.id)===$('ledgerCompany').value);}
   function ledgerAmountTone(n){return n>0?'ledger-debt':n<0?'ledger-credit':'';}
-  function ledgerMoney(n){return (n<0?'−':'')+won(Math.abs(n));}
+  // Balance display uses collection perspective: outstanding debt is negative, overpayment positive.
+  function ledgerMoney(n){return (n>0?'−':n<0?'+':'')+won(Math.abs(n));}
   function ledgerChoices(preferred=$('ledgerCompany').value){
     const select=$('ledgerCompany');
     select.replaceChildren();ledgerOption(select,'','업체 선택');
@@ -1924,7 +1925,7 @@
       const card=ledgerEl('button','ledger-company-card');card.type='button';card.disabled=ledgerBusy;
       const icon=ledgerEl('span','ledger-company-icon','▤');icon.setAttribute('aria-hidden','true');
       const left=ledgerEl('span','ledger-company-info');left.append(ledgerEl('strong','',c.name),ledgerEl('small','','당월 발생 '+won(c.charges)),ledgerEl('small','','당월 수금 '+won(c.received)));
-      const right=ledgerEl('span','ledger-company-amount');right.append(ledgerEl('small','',c.balance>0?'미수금':c.balance<0?'초과 수금':'정산 완료'),ledgerEl('strong',c.balance>0?'ledger-debt':'ledger-credit',won(Math.abs(c.balance))));
+      const right=ledgerEl('span','ledger-company-amount');right.append(ledgerEl('small','',c.balance>0?'미수금':c.balance<0?'초과 수금':'정산 완료'),ledgerEl('strong',c.balance>0?'ledger-debt':'ledger-credit',ledgerMoney(c.balance)));
       const arrow=ledgerEl('span','ledger-arrow','›');arrow.setAttribute('aria-hidden','true');
       card.append(icon,left,right,arrow);card.onclick=()=>{if(ledgerBusy)return;$('ledgerEntryForm').hidden=true;ledgerEntryFilter='all';ledgerFilterButtons('ledgerEntryFilters','all');void ledgerLoad(String(c.id));};list.append(card);
     }
@@ -1934,10 +1935,10 @@
     const target=$('ledgerSummary');target.replaceChildren();
     const sum=k=>ledgerCompanies.reduce((n,x)=>n+Number(x[k]),0);
     const balance=c?Number(c.balance):ledgerCompanies.reduce((n,x)=>n+Math.max(0,Number(x.balance)),0);
-    target.append(ledgerEl('small','ledger-label',c?(balance<0?'전체 초과 수금':'전체 미수금'):'전체 업체 미수금'),ledgerEl('strong','ledger-total '+(balance>0?'ledger-debt':'ledger-credit'),won(Math.abs(balance))));
+    target.append(ledgerEl('small','ledger-label',c?(balance<0?'전체 초과 수금':'전체 미수금'):'전체 업체 미수금'),ledgerEl('strong','ledger-total '+(balance>0?'ledger-debt':'ledger-credit'),ledgerMoney(balance)));
     const grid=ledgerEl('div','ledger-summary-grid');
     const values=c?[['전월 이월',Number(c.opening)],['당월 배송료',Number(c.charges)],['당월 수금',Number(c.received)],['조회 월 마감 잔액',Number(c.opening)+Number(c.charges)-Number(c.received)]]:[['당월 배송료',sum('charges')],['당월 수금',sum('received')]];
-    for(const [label,value] of values){const cell=ledgerEl('div','ledger-summary-cell');cell.append(ledgerEl('small','',label),ledgerEl('strong',label==='당월 수금'?'ledger-credit':label==='조회 월 마감 잔액'?ledgerAmountTone(value):'',ledgerMoney(value)));grid.append(cell);}
+    for(const [label,value] of values){const cell=ledgerEl('div','ledger-summary-cell');cell.append(ledgerEl('small','',label),ledgerEl('strong',label==='당월 수금'?'ledger-credit':(label==='조회 월 마감 잔액'||label==='전월 이월')?ledgerAmountTone(value):'',(label==='조회 월 마감 잔액'||label==='전월 이월')?ledgerMoney(value):won(value)));grid.append(cell);}
     target.append(grid);
     if(c)target.append(ledgerEl('small','ledger-label','전체 미수금은 모든 날짜의 유효 거래 기준입니다.'));
     else target.append(ledgerEl('small','ledger-label','미수금이 있는 업체 '+ledgerCompanies.filter(x=>x.balance>0).length+'곳 · 초과 수금 업체 '+ledgerCompanies.filter(x=>x.balance<0).length+'곳'));
@@ -1965,7 +1966,7 @@
     const left=ledgerEl('span','ledger-transaction-info');
     left.append(ledgerEl('strong','',({charge:'배송료 발생',cash:'현금 수금',transfer:'계좌이체 수금'}[e.kind]||e.kind)+(e.voided_at?' · 취소':'')));
     if(e.memo)left.append(ledgerEl('small','',e.memo));
-    const amount=ledgerEl('strong',e.voided_at?'':e.kind==='charge'?'ledger-debt':'ledger-credit',(e.kind==='charge'?'+':'−')+won(e.amount));
+    const amount=ledgerEl('strong',e.voided_at?'':e.kind==='charge'?'ledger-debt':'ledger-credit',ledgerMoney(e.kind==='charge'?Number(e.amount):-Number(e.amount)));
     summary.append(left,amount,ledgerEl('span','ledger-chevron','⌄'));item.append(summary);
     const detail=ledgerEl('div','ledger-transaction-detail');
     detail.append(ledgerEl('small','','거래일 '+e.entry_date));
@@ -1992,7 +1993,7 @@
       const header=ledgerEl('summary','ledger-day-head'),left=ledgerEl('span','ledger-day-info'),right=ledgerEl('span','ledger-day-amount');
       const dt=new Date(g.day+'T12:00:00');const label=g.day.slice(5).replace('-','월 ')+'일 ('+['일','월','화','수','목','금','토'][dt.getDay()]+')';
       left.append(ledgerEl('strong','',label),ledgerEl('small','','발생 '+won(g.charges)+' · 수금 '+won(g.received)));
-      const net=g.charges-g.received;right.append(ledgerEl('small','','일일 증감'),ledgerEl('strong',ledgerAmountTone(net),(net>0?'+':net<0?'−':'')+won(Math.abs(net))));
+      const net=g.charges-g.received;right.append(ledgerEl('small','','일일 증감'),ledgerEl('strong',ledgerAmountTone(net),ledgerMoney(net)));
       header.append(left,right,ledgerEl('span','ledger-chevron','⌄'));day.append(header);
       const body=ledgerEl('div','ledger-day-body');for(const e of items)body.append(ledgerRenderEntry(e));
       const closing=ledgerEl('div','ledger-day-closing');closing.append(ledgerEl('span','','당일 마감 잔액'),ledgerEl('strong',ledgerAmountTone(g.balance),ledgerMoney(g.balance)));body.append(closing);day.append(body);target.append(day);
