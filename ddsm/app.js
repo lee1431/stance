@@ -1896,14 +1896,109 @@
   }
 
 
-  let ledgerCompanies=[],ledgerRequest=0,ledgerBusy=false,ledgerPending=null,ledgerOwner='';
+  let ledgerCompanies=[],ledgerRequest=0,ledgerBusy=false,ledgerPending=null,ledgerOwner='',ledgerCompanyFilter='all',ledgerEntryFilter='all',ledgerEntries=[];
   const won=n=>Number(n).toLocaleString('ko-KR')+'원';
   function ledgerOption(select,value,label){const o=document.createElement('option');o.value=value;o.textContent=label;select.append(o);}
+  function ledgerEl(tag,cls,text){const el=document.createElement(tag);if(cls)el.className=cls;if(text!==undefined)el.textContent=text;return el;}
+  function ledgerCurrent(){return ledgerCompanies.find(c=>String(c.id)===$('ledgerCompany').value);}
+  function ledgerAmountTone(n){return n>0?'ledger-debt':n<0?'ledger-credit':'';}
+  function ledgerMoney(n){return (n<0?'−':'')+won(Math.abs(n));}
   function ledgerChoices(preferred=$('ledgerCompany').value){
-    const select=$('ledgerCompany'), q=$('ledgerSearch').value.trim().toLocaleLowerCase();
+    const select=$('ledgerCompany');
     select.replaceChildren();ledgerOption(select,'','업체 선택');
-    for(const c of ledgerCompanies.filter(c=>c.name.toLocaleLowerCase().includes(q)))ledgerOption(select,c.id,c.name+' · 잔액 '+won(c.balance));
-    if([...select.options].some(o=>o.value===String(preferred)))select.value=preferred;
+    for(const c of ledgerCompanies)ledgerOption(select,c.id,c.name);
+    select.value=[...select.options].some(o=>o.value===String(preferred))?String(preferred):'';
+  }
+  function ledgerFilterButtons(id,value){for(const b of $(id).querySelectorAll('button'))b.setAttribute('aria-pressed',String(b.dataset.ledgerFilter===value));}
+  function ledgerShowView(c){
+    $('ledgerListView').hidden=Boolean(c);$('ledgerDetailView').hidden=!c;$('ledgerBack').hidden=!c;
+    $('ledgerTitle').textContent=c?c.name:'업체별 장부';
+    if(!c)$('ledgerEntryForm').hidden=true;
+  }
+  function ledgerRenderCompanies(){
+    const q=$('ledgerSearch').value.trim().toLocaleLowerCase();
+    const companies=ledgerCompanies.filter(c=>c.name.toLocaleLowerCase().includes(q)&&(ledgerCompanyFilter==='all'||(ledgerCompanyFilter==='unpaid'?c.balance>0:c.balance<=0))).sort((a,b)=>Math.max(0,b.balance)-Math.max(0,a.balance)||a.name.localeCompare(b.name,'ko'));
+    $('ledgerCompanyCount').textContent='업체 '+companies.length+' / '+ledgerCompanies.length+'개';
+    const list=$('ledgerCompanyList');list.replaceChildren();
+    for(const c of companies){
+      const card=ledgerEl('button','ledger-company-card');card.type='button';card.disabled=ledgerBusy;
+      const icon=ledgerEl('span','ledger-company-icon','▤');icon.setAttribute('aria-hidden','true');
+      const left=ledgerEl('span','ledger-company-info');left.append(ledgerEl('strong','',c.name),ledgerEl('small','','당월 발생 '+won(c.charges)),ledgerEl('small','','당월 수금 '+won(c.received)));
+      const right=ledgerEl('span','ledger-company-amount');right.append(ledgerEl('small','',c.balance>0?'미수금':c.balance<0?'초과 수금':'정산 완료'),ledgerEl('strong',c.balance>0?'ledger-debt':'ledger-credit',won(Math.abs(c.balance))));
+      const arrow=ledgerEl('span','ledger-arrow','›');arrow.setAttribute('aria-hidden','true');
+      card.append(icon,left,right,arrow);card.onclick=()=>{if(ledgerBusy)return;$('ledgerEntryForm').hidden=true;ledgerEntryFilter='all';ledgerFilterButtons('ledgerEntryFilters','all');void ledgerLoad(String(c.id));};list.append(card);
+    }
+    if(!companies.length)list.append(ledgerEl('p','ledger-empty',ledgerCompanies.length?'조건에 맞는 업체가 없습니다.':'등록된 업체가 없습니다. 업체를 추가해 주세요.'));
+  }
+  function ledgerRenderSummary(c){
+    const target=$('ledgerSummary');target.replaceChildren();
+    const sum=k=>ledgerCompanies.reduce((n,x)=>n+Number(x[k]),0);
+    const balance=c?Number(c.balance):ledgerCompanies.reduce((n,x)=>n+Math.max(0,Number(x.balance)),0);
+    target.append(ledgerEl('small','ledger-label',c?(balance<0?'전체 초과 수금':'전체 미수금'):'전체 업체 미수금'),ledgerEl('strong','ledger-total '+(balance>0?'ledger-debt':'ledger-credit'),won(Math.abs(balance))));
+    const grid=ledgerEl('div','ledger-summary-grid');
+    const values=c?[['전월 이월',Number(c.opening)],['당월 배송료',Number(c.charges)],['당월 수금',Number(c.received)],['조회 월 마감 잔액',Number(c.opening)+Number(c.charges)-Number(c.received)]]:[['당월 배송료',sum('charges')],['당월 수금',sum('received')]];
+    for(const [label,value] of values){const cell=ledgerEl('div','ledger-summary-cell');cell.append(ledgerEl('small','',label),ledgerEl('strong',label==='당월 수금'?'ledger-credit':label==='조회 월 마감 잔액'?ledgerAmountTone(value):'',ledgerMoney(value)));grid.append(cell);}
+    target.append(grid);
+    if(c)target.append(ledgerEl('small','ledger-label','전체 미수금은 모든 날짜의 유효 거래 기준입니다.'));
+    else target.append(ledgerEl('small','ledger-label','미수금이 있는 업체 '+ledgerCompanies.filter(x=>x.balance>0).length+'곳 · 초과 수금 업체 '+ledgerCompanies.filter(x=>x.balance<0).length+'곳'));
+  }
+  function ledgerDayGroups(entries,opening){
+    const groups=new Map();
+    for(const e of entries){if(!groups.has(e.entry_date))groups.set(e.entry_date,[]);groups.get(e.entry_date).push(e);}
+    let balance=Number(opening);
+    return [...groups.keys()].sort().map(day=>{
+      const items=groups.get(day),valid=items.filter(e=>!e.voided_at);
+      const charges=valid.filter(e=>e.kind==='charge').reduce((n,e)=>n+Number(e.amount),0);
+      const received=valid.filter(e=>e.kind!=='charge').reduce((n,e)=>n+Number(e.amount),0);
+      balance+=charges-received;
+      return {day,items,charges,received,balance};
+    }).reverse();
+  }
+  function ledgerUpdateToggle(){
+    const days=[...$('ledgerEntries').querySelectorAll('.ledger-day')];
+    $('ledgerToggleDays').textContent=days.length&&days.every(d=>d.open)?'전체 접기':'전체 펼치기';
+    $('ledgerToggleDays').disabled=ledgerBusy||!days.length;
+  }
+  function ledgerRenderEntry(e){
+    const item=ledgerEl('details','ledger-transaction'+(e.voided_at?' ledger-void':''));
+    const summary=ledgerEl('summary','ledger-transaction-head');
+    const left=ledgerEl('span','ledger-transaction-info');
+    left.append(ledgerEl('strong','',({charge:'배송료 발생',cash:'현금 수금',transfer:'계좌이체 수금'}[e.kind]||e.kind)+(e.voided_at?' · 취소':'')));
+    if(e.memo)left.append(ledgerEl('small','',e.memo));
+    const amount=ledgerEl('strong',e.voided_at?'':e.kind==='charge'?'ledger-debt':'ledger-credit',(e.kind==='charge'?'+':'−')+won(e.amount));
+    summary.append(left,amount,ledgerEl('span','ledger-chevron','⌄'));item.append(summary);
+    const detail=ledgerEl('div','ledger-transaction-detail');
+    detail.append(ledgerEl('small','','거래일 '+e.entry_date));
+    if(e.stop_id)detail.append(ledgerEl('small','','완료 배송 연결됨'));
+    if(e.voided_at)detail.append(ledgerEl('small','','취소 사유: '+(e.void_reason||'미기재')));
+    if(e.has_receipt){const b=ledgerEl('button','secondary-action','영수증 사진');b.type='button';b.onclick=async()=>{
+      b.disabled=true;
+      try{const token=driverToken,seq=ledgerRequest;const r=await fetch(DRIVER_API_BASE+'delivery-proof?'+new URLSearchParams({date:e.entry_date,stop_id:e.stop_id,kind:'receipt'}),{headers:{Authorization:'Bearer '+token},cache:'no-store',credentials:'omit'});
+        if(!r.ok||token!==driverToken||token!==ledgerOwner)throw Error('영수증 조회 실패');
+        const blob=await r.blob();if(token!==driverToken||seq!==ledgerRequest||!item.isConnected)return;
+        const url=URL.createObjectURL(blob),img=ledgerEl('img','ledger-receipt');img.alt='영수증';img.onload=()=>URL.revokeObjectURL(url);img.onerror=()=>URL.revokeObjectURL(url);img.src=url;detail.append(img);b.dataset.ledgerLoaded='true';
+      }catch(err){if(item.isConnected)$('ledgerStatus').textContent=err.message;}finally{b.disabled=ledgerBusy||b.dataset.ledgerLoaded==='true';}
+    };detail.append(b);}
+    if(!e.voided_at){const b=ledgerEl('button','ledger-text-action ledger-debt','기록 취소');b.type='button';b.onclick=()=>{const reason=prompt('취소 사유를 입력하세요.');if(reason?.trim())void ledgerWrite({action:'void',id:e.id,reason:reason.trim()});};detail.append(b);}
+    item.append(detail);return item;
+  }
+  function ledgerRenderDays(){
+    const target=$('ledgerEntries'),c=ledgerCurrent();target.replaceChildren();
+    if(!c){ledgerUpdateToggle();return;}
+    const groups=ledgerDayGroups(ledgerEntries,c.opening);let shown=0;
+    for(const g of groups){
+      const items=g.items.filter(e=>ledgerEntryFilter==='all'||(ledgerEntryFilter==='charge'?e.kind==='charge':e.kind!=='charge'));if(!items.length)continue;
+      const day=ledgerEl('details','ledger-day');day.open=shown++===0;day.addEventListener('toggle',ledgerUpdateToggle);
+      const header=ledgerEl('summary','ledger-day-head'),left=ledgerEl('span','ledger-day-info'),right=ledgerEl('span','ledger-day-amount');
+      const dt=new Date(g.day+'T12:00:00');const label=g.day.slice(5).replace('-','월 ')+'일 ('+['일','월','화','수','목','금','토'][dt.getDay()]+')';
+      left.append(ledgerEl('strong','',label),ledgerEl('small','','발생 '+won(g.charges)+' · 수금 '+won(g.received)));
+      const net=g.charges-g.received;right.append(ledgerEl('small','','일일 증감'),ledgerEl('strong',ledgerAmountTone(net),(net>0?'+':net<0?'−':'')+won(Math.abs(net))));
+      header.append(left,right,ledgerEl('span','ledger-chevron','⌄'));day.append(header);
+      const body=ledgerEl('div','ledger-day-body');for(const e of items)body.append(ledgerRenderEntry(e));
+      const closing=ledgerEl('div','ledger-day-closing');closing.append(ledgerEl('span','','당일 마감 잔액'),ledgerEl('strong',ledgerAmountTone(g.balance),ledgerMoney(g.balance)));body.append(closing);day.append(body);target.append(day);
+    }
+    if(!shown)target.append(ledgerEl('p','ledger-empty','해당 월에 표시할 거래가 없습니다.'));
+    const opening=ledgerEl('div','ledger-day-closing ledger-opening');opening.append(ledgerEl('span','','전월 이월'),ledgerEl('strong',ledgerAmountTone(c.opening),ledgerMoney(c.opening)));target.append(opening);ledgerUpdateToggle();
   }
   async function ledgerApi(params,payload){
     const token=driverToken;
@@ -1918,41 +2013,27 @@
     return result;
   }
   function ledgerLock(){
-    const disabled=ledgerBusy;
-    for(const el of $('ledgerDialog').querySelectorAll('input,select,button'))if(el.id!=='ledgerClose')el.disabled=disabled;
-    $('ledgerClose').disabled=disabled;
-    if(!disabled)$('ledgerEntryForm').querySelector('button[type=submit]').disabled=!$('ledgerCompany').value;
+    for(const el of $('ledgerDialog').querySelectorAll('input,select,button'))el.disabled=ledgerBusy||el.dataset.ledgerLoaded==='true';
+    if(!ledgerBusy)$('ledgerEntryForm').querySelector('button[type=submit]').disabled=!$('ledgerCompany').value;
+    ledgerUpdateToggle();
   }
   async function ledgerLoad(preferred=$('ledgerCompany').value){
     const seq=++ledgerRequest,day=$('ledgerDate').value;
+    if(!day){$('ledgerStatus').textContent='조회 날짜를 선택하세요.';return;}
     $('ledgerStatus').textContent='장부 조회 중…';
-    $('ledgerSummary').replaceChildren();$('ledgerEntries').replaceChildren();
+    $('ledgerSummary').replaceChildren();$('ledgerEntries').replaceChildren();$('ledgerCompanyList').replaceChildren();
     $('ledgerStop').replaceChildren();ledgerOption($('ledgerStop'),'','직접 입력');
     ledgerBusy=true;ledgerLock();
     try{
       const result=await ledgerApi({date:day,company:preferred});
       if(seq!==ledgerRequest||!$('ledgerDialog').open)return;
-      ledgerCompanies=result.companies;ledgerChoices(preferred);
-      const c=ledgerCompanies.find(c=>String(c.id)===$('ledgerCompany').value);
-      if(c){
-        const summary=document.createElement('p');
-        summary.textContent='전월 이월 '+won(c.opening)+' / 이번 달 배송료 '+won(c.charges)+' / 수금 '+won(c.received)+' / 월말 잔액 '+won(c.opening+c.charges-c.received)+' / 전체 잔액 '+won(c.balance);
-        $('ledgerSummary').append(summary);
-      }
+      ledgerCompanies=result.companies;ledgerChoices(preferred);const c=ledgerCurrent();ledgerEntries=c?result.entries:[];
+      ledgerShowView(c);ledgerRenderSummary(c);ledgerRenderCompanies();
       for(const s of result.stops)ledgerOption($('ledgerStop'),s.id,s.recipient+' · '+s.waybill);
-      for(const e of (c?result.entries:[])){
-        const item=document.createElement('div');item.className='settings-stack';item.style.cssText='padding:10px 0;border-bottom:1px solid currentColor';
-        const line=document.createElement('strong');line.textContent=e.entry_date+' · '+({charge:'배송료',cash:'현금',transfer:'계좌이체'}[e.kind])+' · '+won(e.amount)+(e.voided_at?' (취소)':'');
-        const memo=document.createElement('small');memo.textContent=(e.memo||'')+(e.voided_at?' / 취소 사유: '+e.void_reason:'');item.append(line,memo);
-        if(e.has_receipt){const b=document.createElement('button');b.type='button';b.className='secondary-action';b.textContent='영수증 사진';b.onclick=async()=>{
-          try{const token=driverToken;const r=await fetch(DRIVER_API_BASE+'delivery-proof?'+new URLSearchParams({date:e.entry_date,stop_id:e.stop_id,kind:'receipt'}),{headers:{Authorization:'Bearer '+token},cache:'no-store',credentials:'omit'});
-          if(!r.ok||token!==driverToken)throw Error('영수증 조회 실패');const url=URL.createObjectURL(await r.blob());const img=document.createElement('img');img.alt='영수증';img.style.cssText='max-width:100%;max-height:45vh;object-fit:contain';img.onload=()=>URL.revokeObjectURL(url);img.onerror=()=>URL.revokeObjectURL(url);img.src=url;item.append(img);b.disabled=true;}catch(err){$('ledgerStatus').textContent=err.message;}
-        };item.append(b);}
-        if(!e.voided_at){const b=document.createElement('button');b.type='button';b.className='secondary-action';b.textContent='기록 취소';b.onclick=()=>{const reason=prompt('취소 사유를 입력하세요.');if(reason?.trim())void ledgerWrite({action:'void',id:e.id,reason:reason.trim()});};item.append(b);}
-        $('ledgerEntries').append(item);
-      }
-      $('ledgerStatus').textContent=c?'저장된 장부 · '+day.slice(0,7):'업체를 등록하거나 선택하세요.';
-    }catch(e){if(seq===ledgerRequest)$('ledgerStatus').textContent=e.message;}
+      ledgerRenderDays();
+      $('ledgerStatus').textContent=day.slice(0,7)+' · '+(c?'저장된 거래 내역':'업체를 선택하면 상세 장부가 열립니다.');
+      $('ledgerDialog').scrollTop=0;
+    }catch(e){if(seq===ledgerRequest){$('ledgerStatus').textContent=e.message;ledgerCompanies=[];ledgerEntries=[];ledgerChoices('');ledgerShowView(null);}}
     finally{if(seq===ledgerRequest){ledgerBusy=false;ledgerLock();}}
   }
   async function ledgerWrite(payload){
@@ -1961,29 +2042,38 @@
     try{
       const result=await ledgerApi(null,payload);
       if(payload.action==='company'){$('ledgerCompanyName').value='';$('ledgerSearch').value='';}
-      if(payload.action==='entry'){ledgerPending=null;$('ledgerAmount').value='';$('ledgerMemo').value='';}
+      if(payload.action==='entry'){ledgerPending=null;$('ledgerAmount').value='';$('ledgerMemo').value='';$('ledgerEntryForm').hidden=true;}
       await ledgerLoad(result.company_id||$('ledgerCompany').value);
     }catch(e){$('ledgerStatus').textContent=e.message+' · 입력을 확인하고 다시 시도하세요.';ledgerBusy=false;ledgerLock();}
   }
   function bindLedger(){
-    $('openLedger').onclick=()=>{
+    const open=()=>{
       if(!driverToken){openDriverDialog('centerSettingsDialog');return;}
       if(ledgerOwner!==driverToken){ledgerPending=null;ledgerOwner=driverToken;}
-      ledgerCompanies=[];$('ledgerSearch').value='';$('ledgerCompanyName').value='';$('ledgerAmount').value='';$('ledgerMemo').value='';$('ledgerCompany').replaceChildren();
+      ledgerCompanies=[];ledgerEntries=[];ledgerCompanyFilter='all';ledgerEntryFilter='all';
+      ledgerFilterButtons('ledgerCompanyFilters','all');ledgerFilterButtons('ledgerEntryFilters','all');
+      $('ledgerSearch').value='';$('ledgerCompanyName').value='';$('ledgerAmount').value='';$('ledgerMemo').value='';$('ledgerCompany').replaceChildren();
       $('ledgerDate').value=date;$('ledgerKind').value='charge';$('ledgerStopWrap').hidden=false;
-      openDriverDialog('ledgerDialog');void ledgerLoad('');
+      ledgerShowView(null);$('ledgerTab').setAttribute('aria-pressed','true');openDriverDialog('ledgerDialog');void ledgerLoad('');
     };
+    $('openLedger').onclick=open;$('ledgerTab').onclick=open;
     $('ledgerClose').onclick=()=>$('ledgerDialog').close();
+    $('ledgerBack').onclick=()=>{if(ledgerBusy)return;$('ledgerEntryForm').hidden=true;$('ledgerAmount').value='';$('ledgerMemo').value='';void ledgerLoad('');};
     $('ledgerDialog').addEventListener('cancel',e=>{if(ledgerBusy)e.preventDefault();});
-    $('ledgerDialog').addEventListener('close',()=>{++ledgerRequest;ledgerBusy=false;ledgerLock();resumeScan();});
-    $('ledgerDate').onchange=() => void ledgerLoad();
-    $('ledgerCompany').onchange=() => void ledgerLoad();
-    $('ledgerSearch').oninput=()=>{const old=$('ledgerCompany').value;ledgerChoices(old);if(old!==$('ledgerCompany').value)void ledgerLoad('');};
+    $('ledgerDialog').addEventListener('close',()=>{++ledgerRequest;ledgerBusy=false;$('ledgerTab').setAttribute('aria-pressed','false');ledgerLock();resumeScan();});
+    $('ledgerDate').onchange=()=>void ledgerLoad();
+    $('ledgerSearch').oninput=ledgerRenderCompanies;
+    $('ledgerCompanyFilters').onclick=e=>{const b=e.target.closest('button[data-ledger-filter]');if(!b||ledgerBusy)return;ledgerCompanyFilter=b.dataset.ledgerFilter;ledgerFilterButtons('ledgerCompanyFilters',ledgerCompanyFilter);ledgerRenderCompanies();};
+    $('ledgerEntryFilters').onclick=e=>{const b=e.target.closest('button[data-ledger-filter]');if(!b||ledgerBusy)return;ledgerEntryFilter=b.dataset.ledgerFilter;ledgerFilterButtons('ledgerEntryFilters',ledgerEntryFilter);ledgerRenderDays();};
+    $('ledgerToggleDays').onclick=()=>{const days=[...$('ledgerEntries').querySelectorAll('.ledger-day')],open=!days.every(d=>d.open);days.forEach(d=>{d.open=open;});ledgerUpdateToggle();};
+    const showForm=kind=>{$('ledgerEntryForm').hidden=false;$('ledgerKind').value=kind;$('ledgerKind').onchange();$('ledgerAmount').focus();};
+    $('ledgerChargeAction').onclick=()=>showForm('charge');$('ledgerReceiveAction').onclick=()=>showForm('cash');
+    $('ledgerEntryClose').onclick=()=>$('ledgerEntryForm').hidden=true;
     $('ledgerKind').onchange=()=>{$('ledgerStopWrap').hidden=$('ledgerKind').value!=='charge';};
     $('ledgerCompanyForm').onsubmit=e=>{e.preventDefault();void ledgerWrite({action:'company',name:$('ledgerCompanyName').value});};
     $('ledgerEntryForm').onsubmit=e=>{
       e.preventDefault();const payload={action:'entry',company_id:Number($('ledgerCompany').value),date:$('ledgerDate').value,kind:$('ledgerKind').value,amount:Number($('ledgerAmount').value),memo:$('ledgerMemo').value,stop_id:$('ledgerKind').value==='charge'?$('ledgerStop').value||null:null};
-      if(!payload.company_id)return;
+      if(!payload.company_id||!$('ledgerDate').reportValidity())return;
       const signature=JSON.stringify(payload);
       if(ledgerPending?.signature!==signature)ledgerPending={signature,id:crypto.randomUUID()};
       void ledgerWrite({...payload,id:ledgerPending.id});
