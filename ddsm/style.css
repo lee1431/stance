@@ -921,3 +921,71 @@ html[data-theme=dark] .stop-card.address-unresolved .stop-detail strong,html[dat
 #proofDialog #proofSave:disabled{background:var(--btn-disabled-bg);color:var(--btn-disabled-text);opacity:1}
 #proofDialog [hidden]{display:none!important}
 @media(max-width:340px){#proofDialog .proof-actions{gap:6px}#proofDialog .proof-actions button{font-size:13px;gap:5px}#proofDialog .proof-actions svg{width:18px;height:18px}}
+
+/* Driver company ledger: mobile list, company detail and date groups. */
+.bottom-nav{grid-template-columns:repeat(4,minmax(0,1fr))}
+#ledgerDialog.ledger-dialog{--ledger-debt:#b72f39;--ledger-credit:#18734b;width:min(100vw,580px);max-width:none;max-height:100dvh;height:100dvh;margin:auto;padding:0;border-radius:0;background:var(--surface-subtle);color:var(--text-primary);overscroll-behavior:contain}
+:root[data-theme="dark"] #ledgerDialog{--ledger-debt:#fca5a5;--ledger-credit:#86efac}
+#ledgerDialog[hidden],#ledgerDialog [hidden]{display:none!important}
+#ledgerDialog .ledger-head{position:sticky;top:0;z-index:2;padding:calc(14px + env(safe-area-inset-top)) 16px 12px;background:#142236;color:#fff}
+#ledgerDialog .ledger-head h2{color:#fff;overflow-wrap:anywhere;font-size:22px;line-height:1.3}
+.ledger-heading{display:flex;gap:9px;align-items:center;min-width:0}
+.ledger-heading>div{min-width:0}
+.ledger-heading small{display:block;color:#c2d1e5;font-size:11px;margin-bottom:4px}
+#ledgerDialog .ledger-head .close-button{background:#29394f;color:#fff}
+.ledger-date-label{display:flex;align-items:center;gap:10px;justify-content:space-between;margin-top:12px;color:#c2d1e5;font-size:12px}
+#ledgerDialog .ledger-date-label input{width:auto;max-width:58%;min-height:40px;padding:6px 9px;background:#29394f;color:#fff;border-color:#526175;color-scheme:dark}
+.ledger-body{padding:12px 14px calc(18px + env(safe-area-inset-bottom));display:grid;gap:12px}
+#ledgerDialog .ledger-status{margin:0;min-height:18px;color:var(--text-muted);overflow-wrap:anywhere}
+.ledger-summary{background:var(--surface-card);border:1px solid var(--border-card);border-radius:16px;padding:16px;display:grid;gap:10px;min-width:0}
+.ledger-summary:empty{display:none}
+.ledger-label,.ledger-summary-cell small,.ledger-company-card small,.ledger-day small,.ledger-transaction-detail small{font-size:12px;color:var(--text-muted);line-height:1.45}
+.ledger-total{font-size:clamp(26px,7vw,34px);font-variant-numeric:tabular-nums;letter-spacing:-.04em;overflow-wrap:anywhere}
+#ledgerDialog .ledger-debt{color:var(--ledger-debt)}
+#ledgerDialog .ledger-credit{color:var(--ledger-credit)}
+.ledger-summary-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;border-top:1px solid var(--border-card);padding-top:12px}
+.ledger-summary-cell{display:grid;gap:4px;min-width:0}
+.ledger-summary-cell strong{font-size:15px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.ledger-tools,#ledgerDetailView,#ledgerListView{display:grid;gap:12px;min-width:0}
+.ledger-segments{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;padding:4px;background:var(--surface-card);border:1px solid var(--border-card);border-radius:11px}
+.ledger-segments button{border:0;border-radius:8px;min-height:42px;padding:5px 2px;font-size:12px;font-weight:750;background:transparent;color:var(--text-muted)}
+.ledger-segments button[aria-pressed=true]{color:var(--accent-soft-text);background:var(--accent-soft)}
+.ledger-section-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.ledger-section-head h3{margin:0;font-size:15px;color:var(--text-primary)}
+.ledger-section-head>span{font-size:11px;color:var(--text-muted)}
+.ledger-company-list,.ledger-days{display:grid;gap:8px}
+.ledger-company-card{display:grid;grid-template-columns:36px minmax(0,1fr) minmax(0,auto) 12px;gap:9px;align-items:center;text-align:left;width:100%;padding:13px 11px;background:var(--surface-card);color:var(--text-primary);border:1px solid var(--border-card);border-radius:12px}
+.ledger-company-icon{width:36px;height:36px;display:grid;place-items:center;background:var(--accent-soft);color:var(--accent-soft-text);border-radius:10px;font-size:21px}
+.ledger-company-info,.ledger-company-amount,.ledger-day-info,.ledger-day-amount,.ledger-transaction-info{display:grid;gap:4px;min-width:0;overflow-wrap:anywhere}
+.ledger-company-info strong{font-size:15px}
+.ledger-company-amount,.ledger-day-amount{text-align:right}
+.ledger-company-amount strong,.ledger-day-amount strong{font-variant-numeric:tabular-nums;white-space:nowrap;font-size:14px}
+.ledger-arrow,.ledger-chevron{color:var(--text-muted);font-size:20px}
+.ledger-add-company,.ledger-entry-form,.ledger-day,.ledger-opening{background:var(--surface-card);border:1px solid var(--border-card);border-radius:12px;overflow:hidden}
+.ledger-add-company{padding:12px}
+.ledger-add-company>summary{font-weight:750;font-size:14px;cursor:pointer;padding:5px}
+.ledger-entry-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+#ledgerDialog .ledger-entry-actions .secondary-action{margin:0}
+.ledger-entry-form{padding:13px}
+#ledgerDialog .ledger-entry-form select{width:100%;min-height:48px;border:1px solid var(--border-card);padding:8px}
+.ledger-text-action{border:0;background:transparent;color:var(--accent-soft-text);font-weight:750;font-size:12px;min-height:40px;padding:6px}
+.ledger-day-head,.ledger-transaction-head{list-style:none;display:grid;grid-template-columns:minmax(0,1fr) auto 14px;align-items:center;gap:9px;cursor:pointer;padding:13px 12px}
+.ledger-day-head::-webkit-details-marker,.ledger-transaction-head::-webkit-details-marker{display:none}
+.ledger-day[open]>.ledger-day-head .ledger-chevron,.ledger-transaction[open]>.ledger-transaction-head .ledger-chevron{transform:rotate(180deg)}
+.ledger-day-info strong{font-size:14px}
+.ledger-day-body{border-top:1px solid var(--border-card);padding:0 12px 12px}
+.ledger-transaction{border-bottom:1px solid var(--border-card)}
+.ledger-transaction-head{padding:12px 0;font-size:13px}
+.ledger-transaction-head>strong{white-space:nowrap;font-variant-numeric:tabular-nums}
+.ledger-transaction-info small{white-space:pre-wrap;overflow-wrap:anywhere}
+.ledger-transaction-detail{display:grid;gap:6px;padding:10px 8px;margin-bottom:8px;border-radius:8px;background:var(--surface-subtle)}
+.ledger-transaction-detail .secondary-action{margin:0;min-height:40px}
+.ledger-void .ledger-transaction-head>strong{text-decoration:line-through;color:var(--text-muted)}
+.ledger-receipt{max-width:100%;max-height:45vh;object-fit:contain}
+.ledger-day-closing{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px;padding-top:12px;color:var(--text-muted)}
+.ledger-day-closing strong{font-size:14px;color:var(--text-primary);font-variant-numeric:tabular-nums;white-space:nowrap}
+.ledger-opening{padding:13px}
+.ledger-empty{margin:0;padding:16px;text-align:center;color:var(--text-muted);font-size:13px}
+#ledgerDialog button:disabled{opacity:.55}
+@media(min-width:600px){#ledgerDialog.ledger-dialog{height:min(900px,calc(100dvh - 24px));border-radius:18px;max-height:calc(100dvh - 24px)}}
+@media(max-width:350px){.ledger-company-card{grid-template-columns:minmax(0,1fr) auto 10px}.ledger-company-icon{display:none}.ledger-day-head,.ledger-transaction-head{gap:5px}.ledger-day-info small{font-size:11px}}
