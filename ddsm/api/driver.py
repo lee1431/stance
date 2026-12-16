@@ -1,6 +1,7 @@
 """DDSM driver API: exact waybill lookup and per-account/per-day work sync."""
 from __future__ import annotations
 
+import calendar
 import hashlib
 import io
 import json
@@ -21,6 +22,17 @@ def valid_date(value):
         return date_type.fromisoformat(value).isoformat() == value
     except ValueError:
         return False
+
+
+def ledger_recent_cutoff(day):
+    """Three calendar months back, clamped at the end of shorter months."""
+    current = date_type.fromisoformat(day)
+    index = current.year * 12 + current.month - 1 - 3
+    year, month = divmod(index, 12)
+    if year < 1:
+        return "0000-00-00"
+    month += 1
+    return date_type(year, month, min(current.day, calendar.monthrange(year, month)[1])).isoformat()
 
 
 def delivery_today():
@@ -548,8 +560,11 @@ def install_driver(app, connect, authenticated_user):
                 if not valid_date(day):
                     return jsonify(ok=False, error="날짜 형식 오류"), 400
                 month = day[:7]
+                cutoff = ledger_recent_cutoff(day)
                 companies = [dict(r) for r in db.execute("""
                     SELECT c.id,c.name,
+                    MAX(CASE WHEN e.entry_date <= ? THEN e.entry_date END) AS last_record_date,
+                    COALESCE(SUM(CASE WHEN e.entry_date > ? AND e.entry_date <= ? THEN 1 ELSE 0 END),0) AS recent_count,
                     COALESCE(SUM(CASE WHEN e.kind='charge' THEN e.amount ELSE -e.amount END),0) AS balance,
                     COALESCE(SUM(CASE WHEN substr(e.entry_date,1,7)=? AND e.kind='charge' THEN e.amount ELSE 0 END),0) AS charges,
                     COALESCE(SUM(CASE WHEN substr(e.entry_date,1,7)=? AND e.kind!='charge' THEN e.amount ELSE 0 END),0) AS received,
@@ -557,10 +572,20 @@ def install_driver(app, connect, authenticated_user):
                     FROM ddsm_ledger_companies c LEFT JOIN ddsm_ledger_entries e
                     ON e.user_id=c.user_id AND e.company_id=c.id AND e.voided_at IS NULL
                     WHERE c.user_id=? GROUP BY c.id,c.name ORDER BY c.name
-                """, (month,month,month+"-01",uid))]
+                """, (day,cutoff,day,month,month,month+"-01",uid))]
                 raw_company = request.args.get("company", "")
                 if raw_company and not re.fullmatch(r"[1-9][0-9]{0,14}", raw_company):
                     return jsonify(ok=False,error="업체 번호 오류"),400
+                # Calendar markers reflect active records for this driver only.
+                calendar_sql = """SELECT entry_date AS date, COUNT(*) AS count
+                    FROM ddsm_ledger_entries
+                    WHERE user_id=? AND substr(entry_date,1,7)=? AND voided_at IS NULL"""
+                calendar_params = [uid, month]
+                if raw_company:
+                    calendar_sql += " AND company_id=?"
+                    calendar_params.append(int(raw_company))
+                record_dates = [dict(r) for r in db.execute(
+                    calendar_sql + " GROUP BY entry_date ORDER BY entry_date", calendar_params)]
                 entries = []
                 if raw_company:
                     entries = [dict(r) for r in db.execute("""
@@ -580,7 +605,8 @@ def install_driver(app, connect, authenticated_user):
                             if stop["status"] == "done" and stop["id"] not in used:
                                 stops.append({k:stop[k] for k in ("id","recipient","waybill","address")})
                 db.commit()
-                response = jsonify(ok=True, companies=companies, entries=entries, stops=stops)
+                response = jsonify(ok=True, companies=companies, entries=entries, stops=stops,
+                                   record_dates=record_dates, recent_cutoff=cutoff)
                 response.headers["Cache-Control"]="private, no-store"
                 return response
 
@@ -640,3 +666,4 @@ def install_driver(app, connect, authenticated_user):
                 return jsonify(ok=False,error="이미 장부에 등록된 배송입니다."),409
             db.commit()
             return jsonify(ok=True)
+

@@ -1033,7 +1033,7 @@
     if(changed&&(scanWorkerActive||pendingScans.length)){toast('스캔 처리 완료 후 이동하세요.');return false;}
     if(view==='ledger'&&next!=='ledger'){
       if(ledgerSaving){toast('장부 저장 완료 후 이동하세요.');return false;}
-      ++ledgerRequest;ledgerBusy=false;ledgerLock();
+      ++ledgerRequest;closeLedgerCalendar();ledgerBusy=false;ledgerLock();
     }
     view=next;
     document.body.dataset.page=page;
@@ -1904,10 +1904,11 @@
   }
 
 
-  let ledgerCompanies=[],ledgerRequest=0,ledgerBusy=false,ledgerSaving=false,ledgerPending=null,ledgerOwner='',ledgerCompanyFilter='all',ledgerEntryFilter='all',ledgerEntries=[];
+  let ledgerCompanies=[],ledgerRequest=0,ledgerBusy=false,ledgerSaving=false,ledgerPending=null,ledgerOwner='',ledgerCompanyFilter='all',ledgerEntryFilter='all',ledgerEntries=[],ledgerRecordDates=[],ledgerRecentSupported=false,ledgerShowOlder=false;
+  let ledgerCalendarMonth='',ledgerCalendarSelected='',ledgerCalendarSeq=0;
   function resetLedgerSession(){
     ++ledgerRequest;ledgerBusy=false;ledgerSaving=false;ledgerOwner='';ledgerPending=null;
-    ledgerCompanies=[];ledgerEntries=[];
+    ledgerCompanies=[];ledgerEntries=[];ledgerRecordDates=[];ledgerRecentSupported=false;ledgerShowOlder=false;closeLedgerCalendar();
     for(const id of ['ledgerSummary','ledgerEntries','ledgerCompanyList','ledgerCompany','ledgerStop'])$(id).replaceChildren();
     for(const id of ['ledgerSearch','ledgerCompanyName','ledgerAmount','ledgerMemo'])$(id).value='';
     $('ledgerStatus').textContent='';ledgerShowView(null);ledgerLock();
@@ -1933,18 +1934,22 @@
   }
   function ledgerRenderCompanies(){
     const q=$('ledgerSearch').value.trim().toLocaleLowerCase();
-    const companies=ledgerCompanies.filter(c=>c.name.toLocaleLowerCase().includes(q)&&(ledgerCompanyFilter==='all'||(ledgerCompanyFilter==='unpaid'?c.balance>0:c.balance<=0))).sort((a,b)=>Math.max(0,b.balance)-Math.max(0,a.balance)||a.name.localeCompare(b.name,'ko'));
-    $('ledgerCompanyCount').textContent='업체 '+companies.length+' / '+ledgerCompanies.length+'개';
+    const recent=ledgerRecentSupported&&!ledgerShowOlder?ledgerCompanies.filter(c=>Number(c.recent_count)>0):ledgerCompanies;
+    const companies=recent.filter(c=>c.name.toLocaleLowerCase().includes(q)&&(ledgerCompanyFilter==='all'||(ledgerCompanyFilter==='unpaid'?c.balance>0:c.balance<=0))).sort((a,b)=>Math.max(0,b.balance)-Math.max(0,a.balance)||a.name.localeCompare(b.name,'ko'));
+    $('ledgerCompanyCount').textContent=(ledgerRecentSupported&&!ledgerShowOlder?'최근 3개월 ':'전체 ')+'업체 '+companies.length+' / '+recent.length+'개';
+    const toggle=$('ledgerOlderToggle');toggle.hidden=!ledgerRecentSupported||ledgerCompanies.every(c=>Number(c.recent_count)>0);
+    toggle.setAttribute('aria-pressed',String(ledgerShowOlder));toggle.textContent=ledgerShowOlder?'최근 3개월 업체만 보기':'이전·미기록 업체 보기';
     const list=$('ledgerCompanyList');list.replaceChildren();
     for(const c of companies){
       const card=ledgerEl('button','ledger-company-card');card.type='button';card.disabled=ledgerBusy;
       const icon=ledgerEl('span','ledger-company-icon','▤');icon.setAttribute('aria-hidden','true');
       const left=ledgerEl('span','ledger-company-info');left.append(ledgerEl('strong','',c.name),ledgerEl('small','','당월 발생 '+won(c.charges)),ledgerEl('small','','당월 수금 '+won(c.received)));
+      if(c.last_record_date)left.append(ledgerEl('small','','최근 기록 '+c.last_record_date));
       const right=ledgerEl('span','ledger-company-amount');right.append(ledgerEl('small','',c.balance>0?'미수금':c.balance<0?'초과 수금':'정산 완료'),ledgerEl('strong',c.balance>0?'ledger-debt':'ledger-credit',ledgerMoney(c.balance)));
       const arrow=ledgerEl('span','ledger-arrow','›');arrow.setAttribute('aria-hidden','true');
       card.append(icon,left,right,arrow);card.onclick=()=>{if(ledgerBusy)return;$('ledgerEntryForm').hidden=true;ledgerEntryFilter='all';ledgerFilterButtons('ledgerEntryFilters','all');void ledgerLoad(String(c.id));};list.append(card);
     }
-    if(!companies.length)list.append(ledgerEl('p','ledger-empty',ledgerCompanies.length?'조건에 맞는 업체가 없습니다.':'등록된 업체가 없습니다. 업체를 추가해 주세요.'));
+    if(!companies.length)list.append(ledgerEl('p','ledger-empty',ledgerCompanies.length?(recent.length?'조건에 맞는 업체가 없습니다.':'최근 3개월 이내 거래 기록이 없습니다.'):'등록된 업체가 없습니다. 업체를 추가해 주세요.'));
   }
   function ledgerRenderSummary(c){
     const target=$('ledgerSummary');target.replaceChildren();
@@ -2002,9 +2007,10 @@
     const target=$('ledgerEntries'),c=ledgerCurrent();target.replaceChildren();
     if(!c){ledgerUpdateToggle();return;}
     const groups=ledgerDayGroups(ledgerEntries,c.opening);let shown=0;
+    const selected=$('ledgerDate').value,hasSelected=groups.some(g=>g.day===selected&&g.items.some(e=>ledgerEntryFilter==='all'||(ledgerEntryFilter==='charge'?e.kind==='charge':e.kind!=='charge')));
     for(const g of groups){
       const items=g.items.filter(e=>ledgerEntryFilter==='all'||(ledgerEntryFilter==='charge'?e.kind==='charge':e.kind!=='charge'));if(!items.length)continue;
-      const day=ledgerEl('details','ledger-day');day.open=shown++===0;day.addEventListener('toggle',ledgerUpdateToggle);
+      const day=ledgerEl('details','ledger-day');day.open=hasSelected?g.day===selected:shown===0;shown++;day.addEventListener('toggle',ledgerUpdateToggle);
       const header=ledgerEl('summary','ledger-day-head'),left=ledgerEl('span','ledger-day-info'),right=ledgerEl('span','ledger-day-amount');
       const dt=new Date(g.day+'T12:00:00');const label=g.day.slice(5).replace('-','월 ')+'일 ('+['일','월','화','수','목','금','토'][dt.getDay()]+')';
       left.append(ledgerEl('strong','',label),ledgerEl('small','','발생 '+won(g.charges)+' · 수금 '+won(g.received)));
@@ -2028,6 +2034,59 @@
     if(!response.ok||!result?.ok)throw Error(result?.error||(response.status===404?'서버 driver.py 업데이트 및 재시작이 필요합니다.':'장부 요청 실패'));
     return result;
   }
+  function ledgerDateLabel(day){return day ? day.replace(/-/g,'. ')+'.' : '날짜 선택';}
+  function ledgerMonthDate(month){
+    const d=new Date(0);const [y,m]=month.split('-').map(Number);d.setUTCFullYear(y,m-1,1);return d;
+  }
+  function ledgerMonthShift(month,delta){
+    const d=ledgerMonthDate(month);d.setUTCMonth(d.getUTCMonth()+delta);return d.toISOString().slice(0,7);
+  }
+  function renderLedgerCalendar(month,records,status){
+    const d=ledgerMonthDate(month),year=d.getUTCFullYear(),m=d.getUTCMonth(),first=d.getUTCDay();
+    d.setUTCMonth(m+1,0);const last=d.getUTCDate();
+    $('ledgerCalendarMonth').textContent=year+'년 '+(m+1)+'월';
+    const grid=$('ledgerCalendarDays');grid.replaceChildren();
+    const counts=new Map((records||[]).map(r=>[r.date,Number(r.count)]));
+    for(let i=0;i<first;i++)grid.append(ledgerEl('span','ledger-calendar-blank'));
+    for(let n=1;n<=last;n++){
+      const key=month+'-'+String(n).padStart(2,'0'),count=counts.get(key)||0;
+      const b=ledgerEl('button','ledger-calendar-day'+(count?' has-record':''));b.type='button';
+      b.append(ledgerEl('span','',String(n)),ledgerEl('small','ledger-calendar-count',count?String(count):''));
+      b.setAttribute('aria-pressed',String(key===ledgerCalendarSelected));
+      b.setAttribute('aria-label',key+(count?' · 거래 '+count+'건':''));
+      if(key===today())b.setAttribute('aria-current','date');
+      b.onclick=()=>{ledgerCalendarSelected=key;for(const el of grid.querySelectorAll('button'))el.setAttribute('aria-pressed',String(el===b));};
+      grid.append(b);
+    }
+    $('ledgerCalendarStatus').textContent=status||(records?'● 숫자: 거래 기록 건수':'서버 업데이트 후 기록 표시 가능');
+  }
+  async function loadLedgerCalendar(month){
+    const seq=++ledgerCalendarSeq;ledgerCalendarMonth=month;
+    if(!ledgerCalendarSelected.startsWith(month+'-'))ledgerCalendarSelected=month+'-01';
+    if(month===$('ledgerDate').value.slice(0,7)){
+      renderLedgerCalendar(month,ledgerRecentSupported?ledgerRecordDates:null);return;
+    }
+    renderLedgerCalendar(month,null,'거래 날짜 조회 중…');
+    try{
+      const result=await ledgerApi({date:month+'-01',company:$('ledgerCompany').value});
+      if(seq===ledgerCalendarSeq&&$('ledgerCalendar').open)renderLedgerCalendar(month,Array.isArray(result.record_dates)?result.record_dates:null);
+    }catch(e){if(seq===ledgerCalendarSeq&&$('ledgerCalendar').open)renderLedgerCalendar(month,null,e.message);}
+  }
+  function closeLedgerCalendar(){
+    ++ledgerCalendarSeq;
+    if($('ledgerCalendar').open)$('ledgerCalendar').close();
+  }
+  function openLedgerCalendar(){
+    if(ledgerBusy)return;
+    ledgerCalendarSelected=$('ledgerDate').value||today();
+    $('ledgerCalendar').showModal();void loadLedgerCalendar(ledgerCalendarSelected.slice(0,7));
+  }
+  function confirmLedgerCalendar(){
+    if(!ledgerCalendarSelected)return;
+    $('ledgerDate').value=ledgerCalendarSelected;
+    $('ledgerDateText').textContent=ledgerDateLabel(ledgerCalendarSelected);
+    closeLedgerCalendar();void ledgerLoad();
+  }
   function ledgerLock(){
     for(const el of $('ledgerScreen').querySelectorAll('input,select,button'))el.disabled=ledgerBusy||el.dataset.ledgerLoaded==='true';
     if(!ledgerBusy)$('ledgerEntryForm').querySelector('button[type=submit]').disabled=!$('ledgerCompany').value;
@@ -2035,6 +2094,7 @@
   }
   async function ledgerLoad(preferred=$('ledgerCompany').value){
     const seq=++ledgerRequest,day=$('ledgerDate').value;
+    $('ledgerDateText').textContent=ledgerDateLabel(day);
     if(!day){$('ledgerStatus').textContent='조회 날짜를 선택하세요.';return;}
     $('ledgerStatus').textContent='장부 조회 중…';
     $('ledgerSummary').replaceChildren();$('ledgerEntries').replaceChildren();$('ledgerCompanyList').replaceChildren();
@@ -2043,13 +2103,14 @@
     try{
       const result=await ledgerApi({date:day,company:preferred});
       if(seq!==ledgerRequest||view!=='ledger')return;
-      ledgerCompanies=result.companies;ledgerChoices(preferred);const c=ledgerCurrent();ledgerEntries=c?result.entries:[];
+      ledgerCompanies=result.companies;ledgerRecordDates=Array.isArray(result.record_dates)?result.record_dates:[];
+      ledgerRecentSupported=typeof result.recent_cutoff==='string'&&Array.isArray(result.record_dates);ledgerChoices(preferred);const c=ledgerCurrent();ledgerEntries=c?result.entries:[];
       ledgerShowView(c);ledgerRenderSummary(c);ledgerRenderCompanies();
       for(const s of result.stops)ledgerOption($('ledgerStop'),s.id,s.recipient+' · '+s.waybill);
       ledgerRenderDays();
-      $('ledgerStatus').textContent=day.slice(0,7)+' · '+(c?'저장된 거래 내역':'업체를 선택하면 상세 장부가 열립니다.');
+      $('ledgerStatus').textContent=day.slice(0,7)+' · '+(c?'저장된 거래 내역':ledgerRecentSupported?'조회일 기준 최근 3개월 거래 업체':'센터 서버 업데이트 후 최근 업체와 기록 날짜 표시 가능');
       $('ledgerScreen').querySelector('.ledger-body').scrollTop=0;
-    }catch(e){if(seq===ledgerRequest){$('ledgerStatus').textContent=e.message;ledgerCompanies=[];ledgerEntries=[];ledgerChoices('');ledgerShowView(null);}}
+    }catch(e){if(seq===ledgerRequest){$('ledgerStatus').textContent=e.message;ledgerCompanies=[];ledgerEntries=[];ledgerRecordDates=[];ledgerRecentSupported=false;ledgerChoices('');ledgerShowView(null);}}
     finally{if(seq===ledgerRequest){ledgerBusy=false;ledgerLock();}}
   }
   async function ledgerWrite(payload){
@@ -2071,7 +2132,7 @@
     if(!showView('ledger'))return;
     if($('settingsDialog').open)$('settingsDialog').close();
     if(ledgerOwner!==driverToken){ledgerPending=null;ledgerOwner=driverToken;}
-    ledgerCompanies=[];ledgerEntries=[];ledgerCompanyFilter='all';ledgerEntryFilter='all';
+    ledgerCompanies=[];ledgerEntries=[];ledgerRecordDates=[];ledgerRecentSupported=false;ledgerShowOlder=false;ledgerCompanyFilter='all';ledgerEntryFilter='all';
     ledgerFilterButtons('ledgerCompanyFilters','all');ledgerFilterButtons('ledgerEntryFilters','all');
     $('ledgerSearch').value='';$('ledgerCompanyName').value='';$('ledgerAmount').value='';$('ledgerMemo').value='';$('ledgerCompany').replaceChildren();
     $('ledgerDate').value=date;$('ledgerKind').value='charge';$('ledgerStopWrap').hidden=false;
@@ -2081,6 +2142,14 @@
     $('openLedger').onclick=openLedger;$('ledgerTab').onclick=openLedger;
     $('ledgerBack').onclick=()=>{if(ledgerBusy)return;$('ledgerEntryForm').hidden=true;$('ledgerAmount').value='';$('ledgerMemo').value='';void ledgerLoad('');};
     $('ledgerDate').onchange=()=>void ledgerLoad();
+    $('ledgerCalendarOpen').onclick=openLedgerCalendar;
+    $('ledgerCalendarClose').onclick=closeLedgerCalendar;
+    $('ledgerCalendar').addEventListener('close',()=>{++ledgerCalendarSeq;});
+    $('ledgerCalendarPrev').onclick=()=>void loadLedgerCalendar(ledgerMonthShift(ledgerCalendarMonth,-1));
+    $('ledgerCalendarNext').onclick=()=>void loadLedgerCalendar(ledgerMonthShift(ledgerCalendarMonth,1));
+    $('ledgerCalendarToday').onclick=()=>{ledgerCalendarSelected=today();void loadLedgerCalendar(ledgerCalendarSelected.slice(0,7));};
+    $('ledgerCalendarConfirm').onclick=confirmLedgerCalendar;
+    $('ledgerOlderToggle').onclick=()=>{ledgerShowOlder=!ledgerShowOlder;ledgerRenderCompanies();};
     $('ledgerSearch').oninput=ledgerRenderCompanies;
     $('ledgerCompanyFilters').onclick=e=>{const b=e.target.closest('button[data-ledger-filter]');if(!b||ledgerBusy)return;ledgerCompanyFilter=b.dataset.ledgerFilter;ledgerFilterButtons('ledgerCompanyFilters',ledgerCompanyFilter);ledgerRenderCompanies();};
     $('ledgerEntryFilters').onclick=e=>{const b=e.target.closest('button[data-ledger-filter]');if(!b||ledgerBusy)return;ledgerEntryFilter=b.dataset.ledgerFilter;ledgerFilterButtons('ledgerEntryFilters',ledgerEntryFilter);ledgerRenderDays();};

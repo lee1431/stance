@@ -235,6 +235,57 @@ class DDSMApiTest(unittest.TestCase):
             self.assertEqual(view()["companies"][0]["balance"],5000)
             self.assertTrue(any(e["voided_at"] for e in view()["entries"]))
 
+    def test_ledger_recent_companies_and_calendar(self):
+        import json
+        from app import create_app
+        from driver import ledger_recent_cutoff
+        self.assertEqual(ledger_recent_cutoff("2026-05-31"), "2026-02-28")
+        self.assertEqual(ledger_recent_cutoff("2024-05-31"), "2024-02-29")
+        self.assertEqual(ledger_recent_cutoff("2026-01-15"), "2025-10-15")
+        config = {"DDSM_CENTERS_JSON": json.dumps({"ledger-recent":{"name":"A","invite":"a"*64}}),
+                  "DDSM_ADMIN_ACCESS_KEY":"k"*64,"DDSM_ENABLE_LEGACY_AUTH":"0"}
+        with patch.dict(os.environ,config):
+            client = create_app().test_client()
+            base = "/ddsm/api/"
+            url = base + "driver/ledger"
+            def device(key):
+                result = client.post(base+"connection/driver",json={"center":"ledger-recent","invite":"a"*64,"device":key*64})
+                self.assertEqual(result.status_code,200,result.get_json())
+                return {"Authorization":"Bearer "+result.get_json()["token"]}
+            a,b = device("x"),device("y")
+            def company(name, headers=a):
+                r = client.post(url,headers=headers,json={"action":"company","name":name})
+                self.assertEqual(r.status_code,200,r.get_json())
+                return r.get_json()["company_id"]
+            def entry(cid, day, key, headers=a, kind="charge"):
+                r = client.post(url,headers=headers,json={"action":"entry","id":key,"company_id":cid,"date":day,"kind":kind,"amount":5000})
+                self.assertEqual(r.status_code,200,r.get_json())
+            recent,old,empty,voided,future = [company(n) for n in ("recent","old","empty","voided","future")]
+            entry(recent,"2026-09-17","recent-entry-00001")
+            entry(recent,"2026-12-10","recent-entry-00002",kind="cash")
+            entry(old,"2026-09-16","old-entry-00000001")
+            entry(voided,"2026-12-12","void-entry-0000001")
+            entry(future,"2026-12-17","future-entry-00001")
+            self.assertEqual(client.post(url,headers=a,json={"action":"void","id":"void-entry-0000001","reason":"오류"}).status_code,200)
+            entry(company("other",b),"2026-12-10","other-entry-000001",headers=b)
+            def view(day, cid=None, headers=a):
+                return client.get(url,headers=headers,query_string={"date":day,**({"company":cid} if cid else {})}).get_json()
+            data = view("2026-12-16")
+            by_id = {c["id"]:c for c in data["companies"]}
+            self.assertEqual(data["recent_cutoff"],"2026-09-16")
+            self.assertEqual(by_id[recent]["recent_count"],2)
+            self.assertEqual(by_id[recent]["last_record_date"],"2026-12-10")
+            for cid in (old,empty,voided,future):
+                self.assertEqual(by_id[cid]["recent_count"],0)
+            self.assertEqual(by_id[old]["balance"],5000)
+            self.assertIsNone(by_id[voided]["last_record_date"])
+            self.assertEqual(data["record_dates"],[{"date":"2026-12-10","count":1},{"date":"2026-12-17","count":1}])
+            self.assertEqual(view("2026-12-16",recent)["record_dates"],[{"date":"2026-12-10","count":1}])
+            self.assertEqual(view("2026-12-16",old)["record_dates"],[])
+            self.assertEqual(view("2026-09-01")["record_dates"],[{"date":"2026-09-16","count":1},{"date":"2026-09-17","count":1}])
+            self.assertEqual(view("2026-12-16",headers=b)["record_dates"],[{"date":"2026-12-10","count":1}])
+            self.assertEqual(view("2026-12-16",recent,headers=b)["record_dates"],[])
+
     @patch('driver.delivery_today', return_value='2026-11-27')
     def test_center_device_isolation(self, mock_today):
         import json
@@ -497,3 +548,4 @@ class DDSMApiTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+

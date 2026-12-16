@@ -7,13 +7,13 @@
   <meta name="description" content="DDSM - Daily, Scan, Delivery. 서버 동기화 기반 배송 스캔 대시보드">
   <title>DDSM | Daily · Scan · Delivery</title>
   <link rel="icon" href="favicon.svg?v=vehicle-20261118" type="image/svg+xml">
-  <link rel="stylesheet" href="style.css?v=55-ledger-tab">
+  <link rel="stylesheet" href="style.css?v=56-ledger-calendar">
   <script src="naver-map.js?v=4-address-classification" defer></script>
   <script src="address-utils.js?v=3-attached-units" defer></script>
   <script src="delivery-map.js?v=16-verified-tap" defer></script>
   <script src="waybill.js?v=2-normalized" defer></script>
   <script src="center-link.js?v=3-code" defer></script>
-  <script src="app.js?v=56-ledger-tab" defer></script>
+  <script src="app.js?v=57-ledger-calendar" defer></script>
   <script src="theme.js?v=1" defer></script>
   <script src="motion.js?v=1" defer></script>
 </head>
@@ -136,7 +136,15 @@
     <section id="ledgerScreen" class="screen ledger-screen" aria-labelledby="ledgerTitle" hidden>
       <div class="ledger-head">
         <div class="dialog-head"><div class="ledger-heading"><button id="ledgerBack" class="close-button" type="button" aria-label="업체 목록으로" hidden>←</button><div><small>DDSM · 기사 전용 장부</small><h2 id="ledgerTitle">업체별 장부</h2></div></div></div>
-        <label class="ledger-date-label" for="ledgerDate"><span>기록일 / 조회 월</span><input id="ledgerDate" type="date" required></label>
+        <div class="ledger-date-label"><span>기록일 / 조회 월</span><input id="ledgerDate" type="date" required hidden><button id="ledgerCalendarOpen" type="button" aria-haspopup="dialog"><span id="ledgerDateText"></span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 10h18"/></svg></button></div>
+        <dialog id="ledgerCalendar" class="sheet-dialog ledger-calendar" aria-labelledby="ledgerCalendarTitle">
+          <div class="dialog-head"><h2 id="ledgerCalendarTitle">기록일 선택</h2><button id="ledgerCalendarClose" class="close-button" type="button" aria-label="닫기">×</button></div>
+          <div class="ledger-calendar-nav"><button id="ledgerCalendarPrev" type="button" aria-label="이전 달">‹</button><strong id="ledgerCalendarMonth" aria-live="polite"></strong><button id="ledgerCalendarNext" type="button" aria-label="다음 달">›</button></div>
+          <div class="ledger-calendar-week" aria-hidden="true"><span>일</span><span>월</span><span>화</span><span>수</span><span>목</span><span>금</span><span>토</span></div>
+          <div id="ledgerCalendarDays" class="ledger-calendar-days"></div>
+          <p id="ledgerCalendarStatus" class="ledger-calendar-status" role="status"></p>
+          <div class="ledger-calendar-footer"><button id="ledgerCalendarToday" class="secondary-action" type="button">오늘</button><button id="ledgerCalendarConfirm" class="primary-action" type="button">확인</button></div>
+        </dialog>
       </div>
       <div class="ledger-body">
         <p id="ledgerStatus" class="dialog-footnote ledger-status" role="status" aria-live="polite"></p>
@@ -148,8 +156,9 @@
               <button type="button" data-ledger-filter="all" aria-pressed="true">전체 업체</button><button type="button" data-ledger-filter="unpaid" aria-pressed="false">미수 업체</button><button type="button" data-ledger-filter="paid" aria-pressed="false">미수 없음</button>
             </div>
           </div>
-          <div class="ledger-section-head"><h3 id="ledgerCompanyCount">등록 업체</h3><span>미수금 높은 순</span></div>
+          <div class="ledger-section-head"><h3 id="ledgerCompanyCount">최근 3개월 업체</h3><span>미수금 높은 순</span></div>
           <div id="ledgerCompanyList" class="ledger-company-list"></div>
+          <button id="ledgerOlderToggle" type="button" class="secondary-action ledger-older-toggle" aria-pressed="false">이전·미기록 업체 보기</button>
           <details class="ledger-add-company"><summary>＋ 업체 등록</summary><form id="ledgerCompanyForm"><label class="input-label" for="ledgerCompanyName">업체명</label><input id="ledgerCompanyName" maxlength="100" required placeholder="업체명"><button class="secondary-action full-width" type="submit">업체 추가</button></form></details>
         </section>
         <select id="ledgerCompany" hidden aria-label="선택된 업체" tabindex="-1"></select>
@@ -330,3 +339,4 @@
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 </body>
 </html>
+
