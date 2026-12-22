@@ -18,7 +18,9 @@ const receipt={type:'image/jpeg',size:500*1024,encoded:'RECEIPT'};
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
 function harness(capabilities){
   const elements=new Map(),composed=[];
-  let resolveCompose=null,composeResult=null;
+  let resolveCompose=null,composeResult=null,resolvePayment=null;
+  const account={bank:'테스트은행',account:'123-456789-01',holder:'테스트예금주'};
+  let payment={ok:true,account,cod_amount:5500},paymentStatus=200;
   function get(id){
     assert(html.includes('id="'+id+'"'),'missing DOM element '+id);
     if(!elements.has(id)){
@@ -36,6 +38,7 @@ function harness(capabilities){
     send(){throw Error('direct SMS must never be called');}
   };
   const ctx=vm.createContext({$:get,driverToken:'driver',window:{DDSM_NativeSms:native},navigator:{userAgent:'Android'},location:{href:''},
+    DRIVER_API_BASE:'https://example.invalid/',URLSearchParams,fetch:async()=>({ok:paymentStatus===200,status:paymentStatus,json:async()=>resolvePayment?resolvePayment():payment}),
     recoverMapInteraction(){},dbmbMode:false,
     FileReader:class{readAsDataURL(blob){this.result='data:image/jpeg;base64,'+blob.encoded;this.onload();}}
   });
@@ -43,7 +46,8 @@ function harness(capabilities){
   ctx.smsTest.bindDeliverySms();
   return {get,ctx,composed,open:(phone,p=image,r=null)=>ctx.smsTest.openDeliverySms({...stop,phone},p,'2026-12-22',r),
     close:()=>get('smsSkip').fire('click'),click:()=>get('smsOpen').fire('click'),
-    defer(fn){resolveCompose=fn;},result(v){composeResult=v;},phone:ctx.smsTest.smsPhoneNumber};
+    defer(fn){resolveCompose=fn;},result(v){composeResult=v;},phone:ctx.smsTest.smsPhoneNumber,
+    payment(v,status=200){payment=v;paymentStatus=status;},deferPayment(fn){resolvePayment=fn;},account};
 }
 async function run(){
   const h=harness({compose:true,multiPhoto:true});
@@ -84,6 +88,45 @@ async function run(){
   old.open('01012345678',image);old.click();await tick();assert.equal(old.composed[0][2],'DELIVERY');old.close();
   const web=harness(null);web.open('01012345678',image,receipt);assert.match(web.get('smsAttachments').textContent,/직접 첨부/);
   web.click();assert.match(web.ctx.location.href,/^sms:01012345678\?body=/);
+  const pay=harness({compose:true,multiPhoto:true});
+  pay.open('01012345678',image,receipt);await tick();
+  assert.equal(pay.get('smsType').value,'delivery','payment is still opt-in');
+  assert.equal(pay.get('smsAmount').value,'5500');
+  assert.equal(pay.get('smsBank').value,pay.account.bank);
+  pay.get('smsType').value='payment';pay.get('smsType').fire('change');
+  assert.match(pay.get('smsText').value,/5,500원/);
+  assert.match(pay.get('smsText').value,/테스트예금주/);
+  assert.equal(pay.get('smsOpen').disabled,false);
+  pay.click();await tick();assert.match(pay.composed[0][1],/5,500원/);pay.close();
+  pay.payment({ok:true,account:pay.account,cod_amount:null});
+  pay.open('01012345678');await tick();pay.get('smsType').value='payment';pay.get('smsType').fire('change');
+  assert.equal(pay.get('smsAmount').value,'');assert.equal(pay.get('smsOpen').disabled,true);
+  pay.get('smsAmount').value='6000';pay.get('smsAmount').fire('input');
+  assert.equal(pay.get('smsOpen').disabled,false);pay.close();
+  pay.payment({ok:true,account:null,cod_amount:5500});
+  pay.open('01012345678');await tick();pay.get('smsType').value='payment';pay.get('smsType').fire('change');
+  assert.equal(pay.get('smsOpen').disabled,true);pay.close();
+  let completePayment;
+  pay.deferPayment(()=>new Promise(r=>{completePayment=r;}));
+  pay.open('01012345678');pay.get('smsType').value='payment';pay.get('smsType').fire('change');
+  await tick();assert.equal(pay.get('smsOpen').disabled,true);
+  pay.get('smsAmount').value='7000';pay.get('smsAmount').fire('input');
+  completePayment({ok:true,account:pay.account,cod_amount:5500});await tick();
+  assert.equal(pay.get('smsAmount').value,'7000','late lookup cannot override driver amount');
+  assert.match(pay.get('smsText').value,/7,000원/);pay.close();
+  pay.deferPayment(()=>new Promise(r=>{completePayment=r;}));
+  pay.open('01012345678');await tick();pay.close();
+  pay.deferPayment(null);pay.payment({ok:true,account:null,cod_amount:null});
+  pay.open('01012345678');await tick();
+  completePayment({ok:true,account:pay.account,cod_amount:9999});await tick();
+  assert.equal(pay.get('smsBank').value,'');assert.equal(pay.get('smsAmount').value,'');pay.close();
+  pay.payment(null,404);pay.open('01012345678');await tick();
+  pay.get('smsType').value='payment';pay.get('smsType').fire('change');
+  assert.equal(pay.get('smsBank').readOnly,false,'uninstalled API preserves manual payment');
+  for(const [id,value] of [['smsBank','테스트은행'],['smsAccount','123-456789-01'],['smsHolder','예금주'],['smsAmount','3000']]){
+    pay.get(id).value=value;pay.get(id).fire('input');
+  }
+  assert.equal(pay.get('smsOpen').disabled,false);pay.close();
   // Historical proof reopens only after the saved receipt lookup, and does not
   // mistake arbitrary server errors for an absent optional receipt.
   assert.match(source,/openDeliverySms\(stop,photo,dayKey,receipt\)/);
@@ -98,6 +141,6 @@ async function run(){
   assert.equal(await ctx.lookup('parcel','2026-12-22','token'),receipt);
   response={ok:false,status:404,json:async()=>({ok:false,error:'route not found'})};
   await assert.rejects(ctx.lookup('parcel','2026-12-22','token'),/route not found/);
-  console.log('PASS: one composer button, skip, valid mobile, optional receipt, no stale attachment, two-photo native handshake and safe older-app fallback (mock only)');
+  console.log('PASS: one composer button, skip, valid mobile, optional receipt, no stale attachment, two-photo native handshake, center payment defaults, manual COD, late response and legacy fallback (mock only)');
 }
 run().catch(e=>{console.error(e);process.exitCode=1;});

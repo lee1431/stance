@@ -196,6 +196,40 @@ def install_driver(app, connect, authenticated_user):
         """)
         db.commit()
 
+    @app.get("/ddsm/api/driver/payment-info")
+    def driver_payment_info():
+        """Only the authenticated driver's own completed stop, in their center."""
+        user = authenticated_user()
+        if not user:
+            return jsonify(ok=False, error="센터 기기 연결이 필요합니다."), 401
+        target, stop_id = request.args.get("date", ""), request.args.get("stop_id", "")
+        if not valid_date(target) or not re.fullmatch(r"[A-Za-z0-9_-]{1,100}", stop_id):
+            return jsonify(ok=False, error="배송 정보 형식 오류"), 400
+        from admin import compact, original_cod_amount, payment_account, cod_flag
+        with closing(connect()) as db:
+            day = db.execute("SELECT day_json FROM ddsm_driver_days WHERE user_id=? AND delivery_date=?",
+                             (user["id"], target)).fetchone()
+            matches = [s for r in json.loads(day["day_json"]).get("rounds", []) for s in r.get("stops", [])
+                       if s.get("id") == stop_id] if day else []
+            if len(matches) != 1 or matches[0].get("status") != "done":
+                return jsonify(ok=False, error="완료 배송 기록이 없습니다."), 404
+            stop = matches[0]
+            waybill = re.sub(r"[\s-]", "", stop.get("waybill", ""))
+            amount = None
+            # Shipment identity is date + exact master number, not a customer or
+            # ledger lookup. Duplicate/conflicting source rows require manual review.
+            if re.fullmatch(r"[0-9]{13}(?:[0-9]{3})?", waybill):
+                records = db.execute("""SELECT business_name,cod_amount,raw_json
+                    FROM admin_deliveries WHERE delivery_date=?
+                    AND REPLACE(REPLACE(waybill,'-',''),' ','')=? LIMIT 51""",
+                    (target, waybill[:13])).fetchall()
+                recipient = compact(stop.get("recipient"))
+                if (len(records) == 1 and recipient
+                        and compact(records[0]["business_name"]) == recipient
+                        and cod_flag(records[0]["cod_amount"]) != "선불"):
+                    amount = original_cod_amount(records[0]["raw_json"])
+            return jsonify(ok=True, account=payment_account(db), cod_amount=amount)
+
     @app.get("/ddsm/api/driver/waybill")
     def driver_waybill():
         user = authenticated_user()
@@ -666,4 +700,3 @@ def install_driver(app, connect, authenticated_user):
                 return jsonify(ok=False,error="이미 장부에 등록된 배송입니다."),409
             db.commit()
             return jsonify(ok=True)
-
