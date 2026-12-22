@@ -11,6 +11,9 @@ assert.match(completion,/openDeliverySms\(completedStop,completedPhoto,target.da
 assert.doesNotMatch(completion,/DDSM_NativeSms|sendDeliverySms|\.send\(/);
 assert.doesNotMatch(block,/\.send\(|sendDeliverySms/);
 const dialog=html.slice(html.indexOf('<dialog id="deliverySmsDialog"'),html.indexOf('<dialog id="manualWaybillDialog"'));
+assert.match(dialog,/<h2 id="deliverySmsTitle" tabindex="-1" autofocus>/);
+assert.match(dialog,/<input id="smsPhone" type="tel"/);
+assert.doesNotMatch(dialog,/<input id="smsPhone"[^>]*(?:autofocus|readonly|inputmode="none")/);
 assert.deepEqual([...dialog.matchAll(/<button id="([^"]+)"/g)].map(m=>m[1]),['smsOpen','smsSkip']);
 const stop={id:'parcel',waybill:'1234567890123',recipient:'테스트 수취인',address:'테스트 주소',status:'done'};
 const image={type:'image/jpeg',size:4,encoded:'DELIVERY'};
@@ -18,7 +21,7 @@ const receipt={type:'image/jpeg',size:500*1024,encoded:'RECEIPT'};
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
 function harness(capabilities){
   const elements=new Map(),composed=[];
-  let resolveCompose=null,composeResult=null,resolvePayment=null;
+  let resolveCompose=null,composeResult=null,resolvePayment=null,focused=null;
   const account={bank:'테스트은행',account:'123-456789-01',holder:'테스트예금주'};
   let payment={ok:true,account,cod_amount:5500},paymentStatus=200;
   function get(id){
@@ -28,7 +31,7 @@ function harness(capabilities){
       elements.set(id,{value:'',textContent:'',open:false,disabled:false,hidden:false,
         addEventListener(name,fn){(events[name]??=[]).push(fn);},
         fire(name){for(const fn of events[name]||[])fn({preventDefault(){}});},
-        showModal(){this.open=true;},close(){this.open=false;this.fire('close');}});
+        focus(){focused=id;},showModal(){this.open=true;focused='smsPhone';},close(){this.open=false;this.fire('close');}});
     }
     return elements.get(id);
   }
@@ -45,13 +48,17 @@ function harness(capabilities){
   vm.runInContext(block+'\n globalThis.smsTest={openDeliverySms,bindDeliverySms,smsPhoneNumber};',ctx);
   ctx.smsTest.bindDeliverySms();
   return {get,ctx,composed,open:(phone,p=image,r=null)=>ctx.smsTest.openDeliverySms({...stop,phone},p,'2026-12-22',r),
-    close:()=>get('smsSkip').fire('click'),click:()=>get('smsOpen').fire('click'),
+    focused:()=>focused,close:()=>get('smsSkip').fire('click'),click:()=>get('smsOpen').fire('click'),
     defer(fn){resolveCompose=fn;},result(v){composeResult=v;},phone:ctx.smsTest.smsPhoneNumber,
     payment(v,status=200){payment=v;paymentStatus=status;},deferPayment(fn){resolvePayment=fn;},account};
 }
 async function run(){
   const h=harness({compose:true,multiPhoto:true});
-  h.open('010-1234-5678',image,receipt);await tick();
+  h.open('010-1234-5678',image,receipt);
+  assert.equal(h.focused(),'deliverySmsTitle','opening focuses a non-editable heading');
+  h.get('smsPhone').focus();
+  await tick();
+  assert.equal(h.focused(),'smsPhone','async payment/capability results must not steal user focus');
   assert.equal(h.composed.length,0);
   assert.match(h.get('smsAttachments').textContent,/첨부 2장/);
   assert.match(h.get('smsRecipient').textContent,/테스트 수취인/);
