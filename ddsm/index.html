@@ -14,7 +14,7 @@
   <script src="waybill.js?v=2-normalized" defer></script>
   <script src="center-link.js?v=3-code" defer></script>
   <script src="android-native.js?v=4-map-parity" defer></script>
-  <script src="app.js?v=64-center-payment" defer></script>
+  <script src="app.js?v=65-sms-no-autofocus-keyboard" defer></script>
   <script src="theme.js?v=1" defer></script>
   <script src="motion.js?v=1" defer></script>
 </head>
@@ -226,7 +226,7 @@
     <button id="proofViewDownload" class="primary-action full-width" type="button" disabled>기기에 저장</button><button id="proofViewSms" class="secondary-action full-width" type="button" hidden>고객 문자 안내</button>
   </dialog>
   <dialog id="deliverySmsDialog" class="sheet-dialog" aria-labelledby="deliverySmsTitle">
-    <div class="dialog-head"><h2 id="deliverySmsTitle">고객 문자 안내</h2></div>
+    <div class="dialog-head"><h2 id="deliverySmsTitle" tabindex="-1" autofocus>고객 문자 안내</h2></div>
     <p id="smsRecipient" class="dialog-description"></p>
     <label class="input-label" for="smsPhone">고객 전화번호</label><input id="smsPhone" type="tel" autocomplete="off" maxlength="25" placeholder="고객 휴대전화번호">
     <p id="smsPhoneHint" class="dialog-footnote" role="status"></p>

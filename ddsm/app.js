@@ -669,7 +669,12 @@
     $('smsRecipient').textContent=[stop.recipient||'수취인 미입력',stop.address,stop.waybill?'운송장 '+stop.waybill:''].filter(Boolean).join(' · ');
     smsPaymentLoading=true;$('smsPaymentHint').textContent='센터 계좌 및 착불요금 조회 중…';
     $('smsPhone').value=stop.phone||'';updateSmsText();
-    if(!$('deliverySmsDialog').open)$('deliverySmsDialog').showModal();
+    // Focus a non-editable heading before the first input can open the IME.
+    // autofocus handles showModal; explicit focus covers older Android WebViews.
+    if(!$('deliverySmsDialog').open){
+      $('deliverySmsDialog').showModal();
+      $('deliverySmsTitle').focus({preventScroll:true});
+    }
     const session=smsSession;
     void loadDeliveryPayment(stop,dayKey,session,smsToken);
     if(window.DDSM_NativeSms?.capabilities)void loadSmsCapabilities().then(()=>{if(session===smsSession)updateSmsControls();});
