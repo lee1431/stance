@@ -416,10 +416,18 @@
     }
   }
   let viewedProof=null,viewedProofUrl='',viewProofSeq=0;
-  function downloadProof(blob,filename){
+  async function downloadProof(blob,filename){
+    if(window.DDSM_NativePhoto){
+      const encoded=await smsPhotoBase64(blob,600*1024,'사진');
+      const status=await window.DDSM_NativePhoto.save(filename,encoded);
+      if(status==='saved')return 'saved';
+      throw Error(status==='unsupported'?'최신 DDSM APK로 업데이트하세요.':status==='permission'?'기기 저장 권한을 허용하세요.':'갤러리 저장을 확인하지 못했습니다.');
+    }
+    if(window.DDSMAndroid)throw Error('최신 DDSM APK로 업데이트하세요.');
     const url=URL.createObjectURL(blob),link=document.createElement('a');
     link.href=url;link.download=filename;document.body.append(link);link.click();link.remove();
     setTimeout(()=>URL.revokeObjectURL(url),60000);
+    return 'requested';
   }
   function proofFilename(dayKey,id,kind='delivery'){return 'DDSM-'+dayKey+'-'+String(id).replace(/[^A-Za-z0-9_-]/g,'').slice(0,60)+(kind==='receipt'?'-receipt':'')+'.jpg';}
   function clearViewedProof(){
@@ -548,7 +556,15 @@
     const target=proofTarget;
     if(target.date!==date||target.token!==driverToken||target.epoch!==syncEpoch||syncedDate!==date||syncBlocked){$('proofStatus').textContent='연결이 변경되었습니다. 다시 열어 주세요.';return;}
     if(syncBusy||syncPending){$('proofStatus').textContent='기존 작업 동기화 중입니다. 잠시 후 다시 누르세요.';void flushDay();return;}
-    if($('proofDeviceCopy').checked){try{if(proofSource==='camera')downloadProof(proofBlob,proofFilename(target.date,target.id));if(receiptBlob&&receiptSource==='camera')downloadProof(receiptBlob,proofFilename(target.date,target.id,'receipt'));}catch(_){toast('기기 다운로드 요청 실패 · 서버 저장은 계속합니다.');}}
+    const deviceCopies=[];
+    if($('proofDeviceCopy').checked){
+      if(proofSource==='camera')deviceCopies.push([proofBlob,proofFilename(target.date,target.id)]);
+      if(receiptBlob&&receiptSource==='camera')deviceCopies.push([receiptBlob,proofFilename(target.date,target.id,'receipt')]);
+    }
+    const nativeDevice=Boolean(window.DDSM_NativePhoto||window.DDSMAndroid);
+    // Browser downloads need the original tap. Native gallery writes happen only after server success.
+    if(!nativeDevice)for(const [blob,filename] of deviceCopies)void downloadProof(blob,filename).catch(()=>toast('기기 다운로드 요청 실패 · 서버 저장은 계속합니다.'));
+
     proofBusy=true;
     for(const id of ['proofSave','proofClose','proofTake','proofChoose','receiptTake','receiptChoose','receiptRemove'])$(id).disabled=true;
     $('proofStatus').textContent='사진 및 완료 상태 저장 중…';
@@ -561,7 +577,18 @@
       serverRevision=body.revision;data.days[target.date]=body.day;
       try{localStorage.setItem(activeStorageKey(),JSON.stringify(data));}catch(_){}
       const completedStop=body.day.rounds.flatMap(r=>r.stops).find(s=>s.id===target.id),completedPhoto=proofBlob,completedReceipt=receiptBlob;
-      $('proofDialog').close();clearProof();render();toast('사진 저장 및 배송완료');
+      let copyMessage='';
+      if(nativeDevice&&deviceCopies.length){
+        $('proofStatus').textContent='서버 저장 완료 · 갤러리에 저장 중…';
+        let saved=0,copyError='';
+        for(const [blob,filename] of deviceCopies){
+          try{await downloadProof(blob,filename);saved++;}
+          catch(e){copyError=e.message||'갤러리 저장 오류';}
+        }
+        copyMessage=saved===deviceCopies.length?' · 갤러리 저장 완료':' · 기기 저장 '+saved+'/'+deviceCopies.length+'장 · '+copyError;
+      }
+      if(target.epoch!==syncEpoch||target.token!==driverToken||date!==target.date)return;
+      $('proofDialog').close();clearProof();render();toast('사진 저장 및 배송완료'+copyMessage);
       // Completion never sends a text. Show the recipient and let the driver decide.
       if(completedStop?.status==='done')openDeliverySms(completedStop,completedPhoto,target.date,completedReceipt);
     }catch(e){$('proofStatus').textContent=e.message+' · 필요하면 작업을 동기화한 뒤 다시 시도하세요.';}
@@ -780,7 +807,14 @@
     bindDeliverySms();
     $('proofViewClose').addEventListener('click',()=>$('proofViewDialog').close());
     $('proofViewDialog').addEventListener('close',()=>{if(!$('proofViewDialog').open)clearViewedProof();recoverMapInteraction();});
-    $('proofViewDownload').addEventListener('click',()=>{if(viewedProof)downloadProof(viewedProof.blob,viewedProof.filename);});
+    $('proofViewDownload').addEventListener('click',async()=>{
+      if(!viewedProof)return;
+      const button=$('proofViewDownload'),seq=viewProofSeq,photo=viewedProof;
+      button.disabled=true;
+      try{const status=await downloadProof(photo.blob,photo.filename);toast(status==='saved'?'갤러리 DDSM에 저장 완료':'사진 다운로드 요청 완료');}
+      catch(e){toast(e.message||'기기 저장 실패');}
+      finally{if(seq===viewProofSeq&&viewedProof)button.disabled=false;}
+    });
     $('mapViewProof').addEventListener('click',()=>{const stop=stops().find(s=>s.id===mapSelected);if(stop)void openViewedProof(stop);});
     $('proofTake').addEventListener('click',()=>$('proofCamera').click());
     $('proofChoose').addEventListener('click',()=>$('proofFile').click());

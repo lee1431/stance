@@ -169,6 +169,32 @@ async function run(){
   assert.equal(await ctx.lookup('parcel','2026-12-22','token'),receipt);
   response={ok:false,status:404,json:async()=>({ok:false,error:'route not found'})};
   await assert.rejects(ctx.lookup('parcel','2026-12-22','token'),/route not found/);
+  // Device copy must start only after a successful server response in the APK.
+  async function completionCase({serverOK=true,copyChecked=true,source='camera',copyFails=false,withReceipt=false}={}){
+    const calls=[],elements=new Map();
+    const get=id=>{if(!elements.has(id))elements.set(id,{checked:copyChecked,disabled:false,textContent:'',close(){calls.push('close');}});return elements.get(id);};
+    const day='2026-12-23',parcel={id:'parcel',status:'done'};
+    const context=vm.createContext({$:get,window:{DDSM_NativePhoto:{}},requireToday:()=>true,
+      proofBusy:false,proofBlob:image,proofTarget:{date:day,token:'driver',epoch:1,round:1,id:'parcel'},
+      receiptPending:false,receiptBlob:withReceipt?receipt:null,proofSource:source,receiptSource:withReceipt?'camera':'',
+      date:day,driverToken:'driver',syncEpoch:1,syncedDate:day,syncBlocked:false,syncBusy:false,syncPending:false,
+      serverRevision:1,data:{days:{}},localStorage:{setItem(){}},activeStorageKey:()=>'',DRIVER_API_BASE:'https://example.invalid/',
+      FormData:class{append(){}},fetch:async()=>{calls.push('server');return {ok:serverOK,status:serverOK?200:500,json:async()=>serverOK?{ok:true,revision:2,day:{rounds:[{stops:[parcel]}]}}:{error:'server failed'}};},
+      proofFilename:(_day,_id,kind='delivery')=>kind+'.jpg',
+      downloadProof:async(_blob,filename)=>{calls.push(filename);if(copyFails)throw Error('gallery failed');return 'saved';},
+      clearProof(){},render(){},toast(message){calls.push(message);},openDeliverySms(){calls.push('sms');},updateProofSave(){}});
+    vm.runInContext(completion+'\n globalThis.save=saveProof;',context);
+    await context.save();
+    return calls;
+  }
+  const copied=await completionCase({withReceipt:true});
+  assert.deepEqual(copied.slice(0,3),['server','delivery.jpg','receipt.jpg']);
+  assert(copied.some(s=>s.includes('갤러리 저장 완료'))&&copied.includes('sms'));
+  assert.deepEqual(await completionCase({serverOK:false}),['server']);
+  assert(!(await completionCase({copyChecked:false})).includes('delivery.jpg'));
+  assert(!(await completionCase({source:'upload'})).includes('delivery.jpg'));
+  const localFailure=await completionCase({copyFails:true});
+  assert(localFailure.some(s=>s.includes('gallery failed'))&&localFailure.includes('sms'));
   console.log('PASS: one composer button, skip, valid mobile, optional receipt, no stale attachment, two-photo native handshake, center payment defaults, manual COD, late response and legacy fallback (mock only)');
 }
 run().catch(e=>{console.error(e);process.exitCode=1;});

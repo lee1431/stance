@@ -209,6 +209,16 @@
     async compose(phone,body,photo='',receipt=''){return (await request('smsCompose',{phone,body,photo,receipt},8000))?.status||'unknown';}
   });
 
+  let photoCaps=null;
+  root.DDSM_NativePhoto=Object.freeze({
+    async save(filename,photo){
+      if(!photoCaps)photoCaps=request('photoCapabilities',{},1500);
+      const caps=await photoCaps;
+      if(!caps?.save){photoCaps=null;return 'unsupported';}
+      return (await request('photoSave',{filename,photo},10000))?.status||'unknown';
+    }
+  });
+
   document.documentElement.classList.add('ddsm-native-map');
   document.documentElement.classList.add('ddsm-native-strip');
   request('mapCapabilities',{},1500).then(caps=>{
