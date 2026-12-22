@@ -286,7 +286,7 @@
     $('dateLabel').textContent = dateText(date);
     const readOnly=!canEditDay();
     $('readonlyNotice').hidden=!readOnly;
-    for(const id of ['newRoundButton','waybillInput','scanSubmit','recommendRoute'])$(id).disabled=readOnly;
+    for(const id of ['newRoundButton','waybillInput','scanSubmit','recommendRoute','manualWaybillButton'])$(id).disabled=readOnly;
     if(readOnly){if(cameraStream||zxingControls)stopCamera();$('cameraButton').disabled=true;$('scanResult').textContent='과거 배송 내역 조회 중';}
     const select = $('roundSelect');
     select.replaceChildren();
@@ -309,7 +309,7 @@
       const head=node('div','recent-scan-head');
       head.append(node('strong','',stop.recipient||stop.waybill));
       head.append(node('span','recent-scan-ok',stop.status==='done'?'배송 완료':'등록 완료'));
-      row.append(head,node('div','recent-address',stop.address||'위치 미지정'),node('div','recent-meta',stop.waybill+(stop.scannedItems?.length?' · '+stop.scannedItems.length+'개 물품':'')));
+      row.append(head,node('div','recent-address',stop.address||'위치 미지정'),node('div','recent-meta',stop.waybill+(isManualStop(stop)?' · 직접 등록':'')+(stop.scannedItems?.length?' · '+stop.scannedItems.length+'개 물품':'')));
       recent.append(row);
     }
   }
@@ -1044,6 +1044,7 @@
       detail.append(node('span', 'stop-address', stop.address || '주소 미입력 · 정보 수정에서 입력하세요'));
       detail.append(node('span', 'stop-address-warning hidden', ''));
       detail.append(node('span', '', '운송장 ' + stop.waybill
+        + (isManualStop(stop) ? ' · 직접 등록' : '')
         + (stop.scannedItems?.length ? ' · 물품 '+stop.scannedItems.join(', ') : '')
         + (stop.memo ? ' · 메모 있음' : '')));
       head.append(detail);
@@ -1134,8 +1135,11 @@
       recentScanTimes.set(existing.id,Date.now());render();
       return {stop:existing,existing:true,suffix};
     }
+    return insertNewStop(waybill,suffix,remote,false);
+  }
+  function insertNewStop(waybill,suffix,remote,manual){
     const stop = {
-      id:makeId(),waybill,recipient:clean(remote?.recipient,100),
+      id:(manual?'manual-':'')+makeId(),waybill,recipient:clean(remote?.recipient,100),
       address:clean(remote?.address,250),phone:clean(remote?.phone,25),
       memo:'',status:'pending',createdAt:new Date().toISOString(),
       scannedItems:suffix?[suffix]:[],
@@ -1235,11 +1239,95 @@
     const payload=await response.json().catch(()=>null);
     if(!response.ok||payload?.ok!==true){
       if(response.status===401&&token===driverToken)invalidateDriverAuth(true);
-      throw Error((payload?.error||'서버 운송장 조회 실패')+' (HTTP '+response.status+')');
+      const error=Error((payload?.error||'서버 운송장 조회 실패')+' (HTTP '+response.status+')');
+      // Only this known application response establishes that the source has no record.
+      error.missingWaybill=response.status===404&&payload?.ok===false&&payload.error==='해당 날짜 원본 데이터에서 운송장을 찾지 못했습니다.';
+      throw error;
     }
     if(token!==driverToken)throw Error('센터 연결이 변경되었습니다. 다시 스캔하세요.');
     if(String(payload.master_waybill)!==parsed.master)throw Error('서버 조회 번호가 인식 번호와 일치하지 않습니다.');
     return payload;
+  }
+  // Manual additions are private daily-work stops, not shared center source records.
+  let manualWaybillTarget=null,manualWaybillBusy=false,manualSampleNumber='';
+  function isManualStop(stop){return String(stop?.id||'').startsWith('manual-');}
+  function findDayWaybill(master){
+    return day().rounds.flatMap(r=>r.stops).find(stop=>window.DDSM_Waybill.parse(stop.waybill).master===master);
+  }
+  function manualWaybillContextValid(target){
+    return !!target&&canEditDay()&&driverToken===target.token&&date===target.date&&round().no===target.round&&syncEpoch===target.epoch&&syncedDate===date&&!syncBlocked;
+  }
+  function openManualWaybill(){
+    if(!requireToday())return;
+    if(!driverToken||syncedDate!==date||syncBlocked){toast('센터 연결 및 서버 동기화가 필요합니다.');return;}
+    if(scanWorkerActive||pendingScans.length||dbmbLookup||dbmbCapture||proofBusy){toast('현재 작업이 완료된 뒤 추가하세요.');return;}
+    manualWaybillTarget={token:driverToken,date,round:round().no,epoch:syncEpoch};
+    manualSampleNumber='';$('manualWaybillForm').reset();
+    $('manualWaybillNumber').value=$('waybillInput').value.trim();
+    $('manualWaybillContext').textContent=centerDisplay()+' · '+date+' · '+round().no+'회차';
+    $('manualWaybillStatus').textContent='';
+    openDriverDialog('manualWaybillDialog');
+  }
+  function makeSampleWaybill(){
+    if(manualWaybillBusy||!manualWaybillContextValid(manualWaybillTarget))return;
+    // Test number is not claimed to be a reserved carrier prefix; check source on save.
+    let number;
+    do{
+      const random=new Uint32Array(2);crypto.getRandomValues(random);
+      number='999'+String(random[0]%100000).padStart(5,'0')+String(random[1]%100000).padStart(5,'0');
+    }while(findDayWaybill(number));
+    manualSampleNumber=number;$('manualWaybillNumber').value=number;
+    if(!$('manualWaybillRecipient').value.trim())$('manualWaybillRecipient').value='테스트 수취인';
+    $('manualWaybillStatus').textContent='샘플번호를 생성했습니다. 테스트 주소와 본인 전화번호를 입력하세요.';
+  }
+  function setManualWaybillBusy(busy){
+    manualWaybillBusy=busy;
+    for(const id of ['manualWaybillNumber','manualWaybillRecipient','manualWaybillAddress','manualWaybillPhone','manualWaybillSample','manualWaybillClose','manualWaybillSave'])$(id).disabled=busy;
+  }
+  async function saveManualWaybill(event){
+    event.preventDefault();
+    if(manualWaybillBusy||!$('manualWaybillDialog').open)return;
+    const target=manualWaybillTarget,status=$('manualWaybillStatus');
+    if(!manualWaybillContextValid(target)){status.textContent='센터·배송일 또는 회차가 변경되었습니다. 다시 열어 주세요.';return;}
+    const parsed=window.DDSM_Waybill.parse($('manualWaybillNumber').value);
+    if(!parsed.valid){status.textContent='13자리 또는 16자리 송장번호를 입력하세요.';return;}
+    if(findDayWaybill(parsed.master)){status.textContent='오늘 배송 목록에 이미 등록된 운송장입니다.';return;}
+    const fields={recipient:clean($('manualWaybillRecipient').value,100),address:clean($('manualWaybillAddress').value,250),phone:clean($('manualWaybillPhone').value,25)};
+    setManualWaybillBusy(true);status.textContent='센터 원본 조회 중…';
+    try{
+      let remote=null;
+      try{remote=await lookupWaybill(parsed.digits,target.date);}catch(e){if(!e.missingWaybill)throw e;}
+      if(!manualWaybillContextValid(target)||target!==manualWaybillTarget||!$('manualWaybillDialog').open)throw Error('센터·배송일 또는 회차가 변경되었습니다. 다시 열어 주세요.');
+      if(findDayWaybill(parsed.master))throw Error('오늘 배송 목록에 이미 등록된 운송장입니다.');
+      if(remote&&manualSampleNumber===parsed.master)throw Error('샘플번호가 센터 원본 송장과 중복됩니다. 샘플번호를 다시 생성하세요.');
+      if(!remote&&(!fields.recipient||!fields.address))throw Error('센터 원본에 없는 송장입니다. 수취인과 배송 주소를 입력하세요.');
+      const result=remote?addWaybill(parsed.digits,remote):insertNewStop(parsed.master,parsed.suffix,fields,true);
+      if(result.error)throw Error(result.error);
+      setManualWaybillBusy(false);
+      $('manualWaybillDialog').close();$('waybillInput').value='';
+      $('scanResult').textContent=(remote?'센터 원본 등록 · ':'직접 등록 · ')+(result.stop.recipient||result.stop.waybill);
+      toast(remote?'센터 원본 송장을 등록했습니다.':'내 배송 목록에 송장을 추가했습니다.');
+    }catch(e){status.textContent=e.message||'송장 등록 실패';}
+    finally{setManualWaybillBusy(false);}
+  }
+  function registerExistingManualItem(parsed){
+    const item=stops().find(stop=>isManualStop(stop)&&window.DDSM_Waybill.parse(stop.waybill).master===parsed.master);
+    if(!item)return null;
+    if(item.status==='done')return {error:'이미 완료된 직접 추가 송장입니다.'};
+    const previous=Array.isArray(item.scannedItems)?item.scannedItems.slice():[];
+    if(!parsed.suffix||previous.includes(parsed.suffix))return {error:'이미 등록된 직접 추가 송장입니다.'};
+    item.scannedItems=[...previous,parsed.suffix];
+    if(!persist()){item.scannedItems=previous;return {error:'물품 스캔을 저장하지 못했습니다.'};}
+    recentScanTimes.set(item.id,Date.now());render();
+    return {stop:item};
+  }
+  function bindManualWaybill(){
+    $('manualWaybillButton').addEventListener('click',openManualWaybill);
+    $('manualWaybillSample').addEventListener('click',makeSampleWaybill);
+    $('manualWaybillForm').addEventListener('submit',saveManualWaybill);
+    $('manualWaybillClose').addEventListener('click',()=>{if(!manualWaybillBusy)$('manualWaybillDialog').close();});
+    $('manualWaybillDialog').addEventListener('cancel',e=>{if(manualWaybillBusy)e.preventDefault();});
+    $('manualWaybillDialog').addEventListener('close',()=>{if(!$('manualWaybillDialog').open){manualWaybillTarget=null;resumeScan();}});
   }
   async function drainScanQueue() {
     if (scanWorkerActive) return;
@@ -1250,12 +1338,14 @@
         showScanDetails(job.parsed,job.date,job.source);
         $('scanResult').textContent='운송장 조회 중 · '+job.parsed.digits;
         try {
-          const detail=await lookupWaybill(job.parsed.digits,job.date);
+          let detail=null,missing=null;
+          try{detail=await lookupWaybill(job.parsed.digits,job.date);}catch(e){if(!e.missingWaybill)throw e;missing=e;}
           if(!canEditDay()||job.token!==driverToken||job.date!==date||job.roundNo!==round().no)
             throw Error('센터·배송일 또는 회차가 변경되었습니다. 다시 스캔하세요.');
-          const result=addWaybill(job.parsed.digits,detail);
+          const result=detail?addWaybill(job.parsed.digits,detail):registerExistingManualItem(job.parsed);
+          if(!result)throw missing||Error('운송장 조회 실패');
           if(result.error)throw Error(result.error);
-          $('scanResult').textContent='등록 · '+(detail.recipient||result.stop.waybill);
+          $('scanResult').textContent='등록 · '+(result.stop.recipient||result.stop.waybill);
         }catch(e){
           const message=e.message||'운송장 조회 실패';
           $('scanResult').textContent=message;
@@ -1365,7 +1455,7 @@
     // phone edits remain in the driver's private daily work data.
     const addressChanged = stop.address !== before.address ||
       stop.lat !== before.lat || stop.lng !== before.lng;
-    if (addressChanged && stop.address && authAtEdit && syncedDate === savedDate) {
+    if (!isManualStop(stop) && addressChanged && stop.address && authAtEdit && syncedDate === savedDate) {
       try {
         const response = await fetch(DRIVER_API_BASE + 'destination', {
           method: 'POST', credentials: 'omit', cache: 'no-store',
@@ -2293,6 +2383,7 @@
       input.focus({ preventScroll: true });
     });
     bindDbmb();
+    bindManualWaybill();
     $('scanForm').addEventListener('submit', e => { e.preventDefault(); if(dbmbMode){$('scanResult').textContent='실물 확인을 위해 카메라로 운송장을 스캔하세요.';return;} processScan($('waybillInput').value); });
     $('cameraButton').addEventListener('click', () => {
       prepareScanAudio();
