@@ -9,7 +9,7 @@
 <link rel="stylesheet" href="admin.css?v=14-live-responsive">
 <script src="../naver-map.js?v=3-shared-sdk" defer></script>
 <script src="../address-utils.js?v=3-attached-units" defer></script>
-<script src="admin.js?v=26-business-master" defer></script>
+<script src="admin.js?v=27-center-payment" defer></script>
 </head>
 <body>
 <div class="shell">
@@ -30,7 +30,7 @@
   </form>
  </section>
  <main id="dashboard" hidden>
-  <section class="toolbar"><button id="showDriverCode" class="primary" type="button">기사 연결 코드</button><p id="driverCodeStatus" role="status">기사에게 숫자 8자리 코드를 전달하세요.</p></section>
+  <section class="toolbar"><button id="showDriverCode" class="primary" type="button">기사 연결 코드</button><button id="showPaymentSettings" type="button">입금계좌 설정</button><p id="driverCodeStatus" role="status">기사에게 숫자 8자리 코드를 전달하세요.</p></section>
   <section class="toolbar">
    <div class="date-box"><label for="deliveryDate">조회 날짜</label><input id="deliveryDate" type="date"><button id="refreshBtn" type="button">새로고침</button></div>
    <form id="importForm" class="import-box">
@@ -134,6 +134,17 @@
     <p id="driverCodeExpiry" role="status">코드 발급 중…</p>
     <div class="driver-code-actions"><button id="copyDriverCode" type="button" disabled>코드 복사</button><button id="renewDriverCode" type="button">새 코드</button><button id="closeDriverCode" class="primary" type="button">닫기</button></div>
     <p>센터 기사에게만 전달하세요. 코드는 10분 동안 유효합니다.</p>
+  </dialog>
+  <dialog id="paymentSettingsDialog" class="address-dialog" aria-labelledby="paymentSettingsTitle">
+    <h2 id="paymentSettingsTitle">센터 공통 입금계좌</h2>
+    <p id="paymentSettingsCenter"></p>
+    <form id="paymentSettingsForm">
+      <label for="paymentBank">은행명</label><input id="paymentBank" required maxlength="30" autocomplete="off">
+      <label for="paymentAccount">계좌번호</label><input id="paymentAccount" required maxlength="40" inputmode="numeric" autocomplete="off">
+      <label for="paymentHolder">예금주</label><input id="paymentHolder" required maxlength="40" autocomplete="off">
+      <p id="paymentSettingsStatus" role="status">해당 센터 기사들의 입금 요청 문자에 공통 적용됩니다.</p>
+      <div class="address-dialog-actions"><button id="closePaymentSettings" type="button">닫기</button><button id="savePaymentSettings" class="primary" type="submit" disabled>계좌 저장</button></div>
+    </form>
   </dialog>
   <dialog id="recurringMapDialog" class="address-dialog recurring-map-dialog" aria-labelledby="recurringMapTitle">
    <h2 id="recurringMapTitle">정기배송 고객 위치 지정</h2>

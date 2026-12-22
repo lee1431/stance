@@ -135,6 +135,62 @@ def cod_flag(value):
     return ""
 
 
+# Amounts must come from an explicitly named COD amount column. Never treat
+# a boolean flag, package quantity, total freight, or ledger balance as money.
+COD_MONEY_HEADERS = {compact(h) for h in (
+    "착불운임", "착불금액", "착불요금", "착불비용", "착불액", "착불료",
+    "착불배송비", "착불운송료", "cod_amount", "cod_fee",
+)}
+COD_FLAG_HEADERS = {compact(h) for h in ("착불여부", "착불유무", "cod")}
+
+
+def original_cod_amount(raw_json):
+    try:
+        fields = json.loads(raw_json)
+    except (TypeError, ValueError):
+        return None
+    if not isinstance(fields, dict):
+        return None
+    amounts = []
+    for label, raw in fields.items():
+        # unique_headers can append a duplicate-column suffix "(2)".
+        key = compact(re.sub(r" \(\d+\)$", "", str(label)))
+        if key in COD_FLAG_HEADERS and cod_flag(raw) == "선불":
+            return None
+        if key not in COD_MONEY_HEADERS:
+            continue
+        value = cell_text(raw).strip()
+        if not value:
+            continue
+        value = re.sub(r"^₩\s*|\s*원$", "", value).strip()
+        if not re.fullmatch(r"(?:[0-9]{1,10}|[0-9]{1,3}(?:,[0-9]{3}){1,3})(?:\.0+)?", value):
+            return None
+        amount = int(value.split(".")[0].replace(",", ""))
+        if amount > 9999999999:
+            return None
+        amounts.append(amount)
+    return amounts[0] if amounts and len(set(amounts)) == 1 and amounts[0] > 0 else None
+
+
+def payment_account(db):
+    row = db.execute("SELECT bank,account,holder FROM ddsm_payment_settings WHERE id=1").fetchone()
+    return dict(row) if row else None
+
+
+def validate_payment_account(value):
+    if not isinstance(value, dict):
+        raise ValueError("계좌 정보 형식 오류")
+    result = {}
+    for key, limit in (("bank", 30), ("account", 40), ("holder", 40)):
+        raw = value.get(key)
+        if not isinstance(raw, str) or not raw.strip() or len(raw.strip()) > limit or re.search(r"[\x00-\x1f\x7f]", raw):
+            raise ValueError("은행명·계좌번호·예금주를 올바르게 입력하세요.")
+        result[key] = raw.strip()
+    if not re.fullmatch(r"[0-9]+(?:-[0-9]+)*", result["account"]) or not 6 <= len(result["account"].replace("-", "")) <= 30:
+        raise ValueError("계좌번호는 숫자와 하이픈으로 입력하세요.")
+    return result
+
+
 def parse_grid(sheet_name, rows):
     sample = list(islice(rows, 15))
     if not sample:
@@ -500,6 +556,13 @@ def initialize(db):
             uploaded_by INTEGER NOT NULL,
             created_at TEXT DEFAULT CURRENT_TIMESTAMP
         );
+        CREATE TABLE IF NOT EXISTS ddsm_payment_settings (
+            id INTEGER PRIMARY KEY CHECK(id=1),
+            bank TEXT NOT NULL,
+            account TEXT NOT NULL,
+            holder TEXT NOT NULL,
+            updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        );
         CREATE TABLE IF NOT EXISTS admin_deliveries (
             id INTEGER PRIMARY KEY,
             delivery_date TEXT NOT NULL,
@@ -583,6 +646,26 @@ def install_admin(app, connect, authenticated_user, throttled, token_digest):
     def writable():
         # A valid non-cookie Bearer token is required; the app checks Origin.
         return protected()
+
+    @app.route("/ddsm/api/admin/payment-settings", methods=["GET", "PUT"])
+    def admin_payment_settings():
+        denied = protected()
+        if denied:
+            return denied
+        if request.method == "GET":
+            with closing(connect()) as db:
+                return jsonify(ok=True, account=payment_account(db))
+        try:
+            account = validate_payment_account(request.get_json(silent=True))
+        except ValueError as error:
+            return jsonify(ok=False, error=str(error)), 400
+        with closing(connect()) as db:
+            db.execute("""INSERT INTO ddsm_payment_settings(id,bank,account,holder)
+                VALUES(1,?,?,?) ON CONFLICT(id) DO UPDATE SET
+                bank=excluded.bank,account=excluded.account,holder=excluded.holder,
+                updated_at=CURRENT_TIMESTAMP""", (account["bank"],account["account"],account["holder"]))
+            db.commit()
+        return jsonify(ok=True, account=account)
 
     @app.get("/ddsm/api/admin/me")
     def admin_me():

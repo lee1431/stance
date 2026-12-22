@@ -514,6 +514,80 @@ class DDSMApiTest(unittest.TestCase):
         self.assertEqual(inherited.get_json()["lat"], 36.99)
 
 
+    @patch("driver.delivery_today", return_value="2026-12-22")
+    def test_center_payment_settings_and_original_cod(self, _):
+        import json
+        from admin import original_cod_amount
+        cases = [
+            ({"착불운임":"5,500원"}, 5500),
+            ({"착불금액":"10000.0"}, 10000),
+            ({"착불여부":"1","합계":"5000","수량":"2"}, None),
+            ({"착불운임":"0"}, None),
+            ({"착불운임":"5000","착불유무":"선불"}, None),
+            ({"착불운임":"5000","착불운임 (2)":"6000"}, None),
+            ({"착불운임":"5,00"}, None),
+            ({"착불운임":"10.5"}, None),
+            ({"착불운임":"-3000"}, None),
+        ]
+        for raw, expected in cases:
+            self.assertEqual(original_cod_amount(json.dumps(raw)), expected, raw)
+        env = {
+            "DDSM_CENTERS_JSON":json.dumps({"payment-a":{"name":"A","invite":"a"*64},
+                                            "payment-b":{"name":"B","invite":"b"*64}}),
+            "DDSM_ADMIN_ACCESS_KEY":"c"*64, "DDSM_ENABLE_LEGACY_AUTH":"0"
+        }
+        with patch.dict(os.environ, env):
+            from app import create_app
+            client=create_app().test_client()
+            base="/ddsm/api/"
+            today="2026-12-22"
+            def headers(token):
+                return {"Authorization":"Bearer "+token}
+            admin_a=headers("a_payment-a_"+"c"*64)
+            admin_b=headers("a_payment-b_"+"c"*64)
+            def device(center, invite, secret):
+                resp=client.post(base+"connection/driver",json={"center":center,"invite":invite*64,"device":secret*64})
+                self.assertEqual(resp.status_code, 200, resp.get_json())
+                return headers(resp.get_json()["token"])
+            driver_a=device("payment-a","a","d")
+            driver_a2=device("payment-a","a","e")
+            driver_b=device("payment-b","b","f")
+            account={"bank":"테스트은행","account":"123-456789-01","holder":"테스트예금주"}
+            settings=base+"admin/payment-settings"
+            info=base+"driver/payment-info"
+            self.assertEqual(client.get(settings,headers=admin_a).get_json()["account"],None)
+            self.assertEqual(client.put(settings,headers=driver_a,json=account).status_code,403)
+            self.assertEqual(client.put(settings,headers=admin_a,json={**account,"account":"잘못된 계좌"}).status_code,400)
+            self.assertEqual(client.put(settings,headers=admin_a,json=account).get_json()["account"],account)
+            self.assertIsNone(client.get(settings,headers=admin_b).get_json()["account"])
+            body=("운송장번호,수취인,주소,착불운임\n"
+                  '1234567890123,테스트고객,테스트주소,"5,500"\n'
+                  "1234567890124,테스트고객,테스트주소,0\n"
+                  "1234567890125,테스트고객,테스트주소,4000\n"
+                  "1234567890125,테스트고객,테스트주소,4000\n").encode("utf-8-sig")
+            uploaded=client.post(base+"admin/import",headers=admin_a,data={"date":today,"file":(io.BytesIO(body),"manifest.csv")})
+            self.assertEqual(uploaded.status_code,200,uploaded.get_json())
+            stops=[{"id":f"stop{i}","waybill":f"123456789012{i}","recipient":"테스트고객","status":"done"}
+                   for i in (3,4,5,6)]
+            stops.append({"id":"pending","waybill":"1234567890127","recipient":"테스트고객","status":"pending"})
+            def save_day(header):
+                response=client.put(base+"driver/work-day",headers=header,
+                                    json={"date":today,"revision":0,"day":{"selected":1,"rounds":[{"no":1,"stops":stops}]}})
+                self.assertEqual(response.status_code,200,response.get_json())
+            save_day(driver_a)
+            def query(header,stop_id):
+                return client.get(info,headers=header,query_string={"date":today,"stop_id":stop_id})
+            self.assertEqual(query(driver_a,"stop3").get_json(),{"ok":True,"account":account,"cod_amount":5500})
+            for stop_id in ("stop4","stop5","stop6"):
+                self.assertIsNone(query(driver_a,stop_id).get_json()["cod_amount"])
+            self.assertEqual(query(driver_a,"pending").status_code,404)
+            self.assertEqual(query(driver_a2,"stop3").status_code,404)
+            save_day(driver_a2)
+            self.assertEqual(query(driver_a2,"stop3").get_json()["account"],account)
+            save_day(driver_b)
+            self.assertEqual(query(driver_b,"stop3").get_json(),{"ok":True,"account":None,"cod_amount":None})
+            self.assertEqual(query(admin_a,"stop3").status_code,403)
+
     def test_import_keeps_only_four_customer_fields_and_two_address_variants(self):
         from admin import parse_grid
         fixed = [
@@ -554,4 +628,3 @@ class DDSMApiTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
-

@@ -141,6 +141,47 @@
     try{await navigator.clipboard.writeText(activeCode);say('driverCodeStatus','기사 연결 코드 복사 완료');}
     catch(_){say('driverCodeStatus','코드를 직접 읽어서 전달하세요.');}
   }
+  let paymentSettingsSeq=0,paymentSettingsBusy=false;
+  const paymentFields=['paymentBank','paymentAccount','paymentHolder'];
+  function clearPaymentSettings(){
+    ++paymentSettingsSeq;paymentSettingsBusy=false;
+    for(const id of paymentFields)$(id).value='';
+    $('savePaymentSettings').disabled=true;
+  }
+  function paymentSettingsEnabled(enabled){
+    for(const id of paymentFields)$(id).disabled=!enabled;
+    $('savePaymentSettings').disabled=!enabled;
+  }
+  async function showPaymentSettings(){
+    if(!currentCenter||!authToken)return;
+    clearPaymentSettings();const seq=paymentSettingsSeq,token=authToken;
+    say('paymentSettingsCenter',currentCenter.name+' · 소속 기사 공통');
+    say('paymentSettingsStatus','계좌 정보 불러오는 중…');
+    paymentSettingsEnabled(false);$('paymentSettingsDialog').showModal();
+    try{
+      const result=await get('admin/payment-settings');
+      if(seq!==paymentSettingsSeq||token!==authToken||!$('paymentSettingsDialog').open)return;
+      for(const [id,key] of paymentFields.map((id,i)=>[id,['bank','account','holder'][i]]))$(id).value=result.account?.[key]||'';
+      say('paymentSettingsStatus',result.account?'등록된 계좌입니다. 변경 시 이 센터 기사에게 공통 반영됩니다.':'등록된 계좌가 없습니다. 정확한 정보를 입력하고 저장하세요.');
+      paymentSettingsEnabled(true);
+    }catch(e){if(seq===paymentSettingsSeq)say('paymentSettingsStatus','조회 실패 · 센터 API 업데이트가 필요할 수 있습니다. '+e.message);}
+  }
+  async function savePaymentSettings(event){
+    event.preventDefault();
+    if(!currentCenter||!authToken||paymentSettingsBusy||$('savePaymentSettings').disabled)return;
+    const seq=paymentSettingsSeq,token=authToken;
+    const value={bank:$('paymentBank').value.trim(),account:$('paymentAccount').value.trim(),holder:$('paymentHolder').value.trim()};
+    if(!Object.values(value).every(Boolean))return;
+    paymentSettingsBusy=true;paymentSettingsEnabled(false);$('closePaymentSettings').disabled=true;
+    say('paymentSettingsStatus','센터 공통 계좌 저장 중…');
+    try{
+      await api('admin/payment-settings',{method:'PUT',body:value});
+      if(seq===paymentSettingsSeq&&token===authToken)say('paymentSettingsStatus','저장 완료 · 이 센터 기사들의 안내 문자에 적용됩니다.');
+    }catch(e){if(seq===paymentSettingsSeq)say('paymentSettingsStatus',e.message||'저장 실패');}
+    finally{
+      if(seq===paymentSettingsSeq){paymentSettingsBusy=false;paymentSettingsEnabled(true);$('closePaymentSettings').disabled=false;}
+    }
+  }
   function mapNotice(message, small=false) {
     const el = $('mapPlaceholder');
     el.textContent = message;
@@ -869,6 +910,11 @@
     $('retryCenter').addEventListener('click',validateSession);
     $('changeCenter').addEventListener('click',leaveCenter);
     $('showDriverCode').addEventListener('click',showDriverCode);
+    $('showPaymentSettings').addEventListener('click',showPaymentSettings);
+    $('paymentSettingsForm').addEventListener('submit',savePaymentSettings);
+    $('closePaymentSettings').addEventListener('click',()=>$('paymentSettingsDialog').close());
+    $('paymentSettingsDialog').addEventListener('cancel',e=>{if(paymentSettingsBusy)e.preventDefault();});
+    $('paymentSettingsDialog').addEventListener('close',clearPaymentSettings);
     $('renewDriverCode').addEventListener('click',()=>void issueDriverCode(true));
     $('copyDriverCode').addEventListener('click',copyDriverCode);
     $('closeDriverCode').addEventListener('click',()=>$('driverCodeDialog').close());
