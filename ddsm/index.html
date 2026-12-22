@@ -14,7 +14,7 @@
   <script src="waybill.js?v=2-normalized" defer></script>
   <script src="center-link.js?v=3-code" defer></script>
   <script src="android-native.js?v=1" defer></script>
-  <script src="app.js?v=59-confirm-sms" defer></script>
+  <script src="app.js?v=60-manual-waybill" defer></script>
   <script src="theme.js?v=1" defer></script>
   <script src="motion.js?v=1" defer></script>
 </head>
@@ -67,6 +67,7 @@
           <input id="waybillInput" placeholder="운송장번호 직접 입력" autocomplete="off" inputmode="none" spellcheck="false" maxlength="100" required>
           <button id="scanSubmit" type="submit" class="primary-action">등록</button>
         </form>
+        <button id="manualWaybillButton" type="button" class="secondary-action full-width">＋ 송장 직접 추가</button>
         <p id="readonlyNotice" class="dialog-footnote" hidden>이전 배송일 · 조회 전용 (스캔 및 수정 불가)</p>
         <p id="scanResult" class="scan-status" role="status" aria-live="polite">카메라 준비 중</p>
         <p id="scanDetails" class="scan-details hidden"></p>
@@ -244,6 +245,24 @@
     <div style="display:flex;gap:8px;margin:8px 0"><button id="smsPhotoDownload" class="secondary-action" type="button" style="flex:1">배송 사진 저장</button><button id="smsPhotoShare" class="secondary-action" type="button" style="flex:1">사진 공유</button></div>
     <p id="smsStatus" class="dialog-footnote" role="status">배송은 완료되었습니다. 문자 발송 여부는 직접 선택하세요.</p>
     <button id="smsSkip" class="secondary-action full-width" type="button">문자 보내지 않고 닫기</button>
+  </dialog>
+  <dialog id="manualWaybillDialog" class="sheet-dialog" aria-labelledby="manualWaybillTitle">
+    <form id="manualWaybillForm">
+      <div class="dialog-head"><h2 id="manualWaybillTitle">송장 직접 추가</h2><button id="manualWaybillClose" class="close-button" type="button" aria-label="닫기">✕</button></div>
+      <p class="dialog-description" id="manualWaybillContext"></p>
+      <label class="input-label" for="manualWaybillNumber">운송장번호 (13자리 또는 16자리)</label>
+      <input id="manualWaybillNumber" type="text" inputmode="numeric" maxlength="40" autocomplete="off" required>
+      <button id="manualWaybillSample" class="secondary-action full-width" type="button">테스트용 샘플번호 생성</button>
+      <label class="input-label" for="manualWaybillRecipient">받는 분 / 업체명</label>
+      <input id="manualWaybillRecipient" maxlength="100" placeholder="예: 테스트 수취인">
+      <label class="input-label" for="manualWaybillAddress">배송 주소</label>
+      <input id="manualWaybillAddress" maxlength="250" autocomplete="street-address" placeholder="배송지 주소 입력">
+      <label class="input-label" for="manualWaybillPhone">수취인 전화번호 (선택)</label>
+      <input id="manualWaybillPhone" type="tel" maxlength="25" autocomplete="off" placeholder="문자 테스트는 본인 번호 입력">
+      <p class="dialog-footnote">센터 원본에 있는 운송장은 기존 정보를 사용합니다. 원본에 없는 송장은 내 배송 목록에만 등록합니다. 샘플도 배송 건수에 포함되므로 테스트 후 목록에서 삭제하세요.</p>
+      <p id="manualWaybillStatus" class="dialog-footnote" role="status"></p>
+      <button id="manualWaybillSave" type="submit" class="primary-action full-width">송장 등록</button>
+    </form>
   </dialog>
   <dialog id="editDialog" class="sheet-dialog" aria-labelledby="editTitle">
     <form id="editForm">

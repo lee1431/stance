@@ -429,12 +429,18 @@ class DDSMApiTest(unittest.TestCase):
         query = dict(date=day, stop_id="parcel-a", kind="receipt")
         self.assertEqual(self.client.get("/ddsm/api/driver/delivery-proof", query_string=query, headers=headers_a).status_code, 404)
         work = completed.get_json()["day"]
-        work["rounds"][0]["stops"].append(dict(work["rounds"][0]["stops"][0], id="parcel-b", waybill="2139602023217", status="pending"))
+        work["rounds"][0]["stops"].append(dict(work["rounds"][0]["stops"][0], id="manual-parcel-b", waybill="2139602023217", status="pending"))
         saved = self.client.put("/ddsm/api/driver/work-day", json=dict(date=day, revision=2, day=work), headers=headers_a)
         self.assertEqual(saved.status_code, 200, saved.get_json())
-        completed = complete("parcel-b", 3, True)
+        # A manually added stop remains in the driver's work day, not the
+        # center's imported source, and still supports delivery proof.
+        self.assertEqual(saved.get_json()["day"]["rounds"][0]["stops"][1]["id"], "manual-parcel-b")
+        missing_source = self.client.get("/ddsm/api/driver/waybill", query_string=dict(date=day, barcode="2139602023217"), headers=headers_a)
+        self.assertEqual(missing_source.status_code, 404)
+        self.assertEqual(missing_source.get_json()["error"], "해당 날짜 원본 데이터에서 운송장을 찾지 못했습니다.")
+        completed = complete("manual-parcel-b", 3, True)
         self.assertEqual(completed.status_code, 200, completed.get_json())
-        query["stop_id"] = "parcel-b"
+        query["stop_id"] = "manual-parcel-b"
         received = self.client.get("/ddsm/api/driver/delivery-proof", query_string=query, headers=headers_a)
         self.assertEqual(received.status_code, 200)
         self.assertEqual(received.mimetype, "image/jpeg")
@@ -442,8 +448,8 @@ class DDSMApiTest(unittest.TestCase):
         rows = self.client.get("/ddsm/api/admin/delivery-status", query_string=dict(date=day), headers=headers_a).get_json()["rows"]
         by_stop = {r["stop_id"]: r for r in rows}
         self.assertFalse(by_stop["parcel-a"]["has_receipt"])
-        self.assertTrue(by_stop["parcel-b"]["has_receipt"])
-        query["user_id"] = by_stop["parcel-b"]["user_id"]
+        self.assertTrue(by_stop["manual-parcel-b"]["has_receipt"])
+        query["user_id"] = by_stop["manual-parcel-b"]["user_id"]
         self.assertEqual(self.client.get("/ddsm/api/admin/delivery-proof", query_string=query, headers=headers_a).status_code, 200)
 
         # Addressless recurring business: the shared master is created during import,
@@ -459,7 +465,7 @@ class DDSMApiTest(unittest.TestCase):
         self.assertEqual(self.client.get("/ddsm/api/driver/waybill",query_string=dict(date=day,barcode="2139602023214"),headers=headers_a).status_code,403)
         self.assertEqual(self.client.post("/ddsm/api/driver/destination",json=dict(date=day,waybill="2139602023214",address="충주시"),headers=headers_a).status_code,403)
         self.assertEqual(complete("parcel-a",4).status_code,403)
-        self.assertEqual(self.client.get("/ddsm/api/driver/delivery-proof",query_string=dict(date=day,stop_id="parcel-b",kind="receipt"),headers=headers_a).status_code,200)
+        self.assertEqual(self.client.get("/ddsm/api/driver/delivery-proof",query_string=dict(date=day,stop_id="manual-parcel-b",kind="receipt"),headers=headers_a).status_code,200)
         self.assertEqual(self.client.put("/ddsm/api/driver/work-day",json=dict(date="2026-11-20",revision=0,day=work),headers=headers_a).status_code,403)
         name_only = "운송장번호,상호명,물품명\n2139602023215,정기배송상점,부품\n".encode("utf-8-sig")
         uploaded = self.client.post(
