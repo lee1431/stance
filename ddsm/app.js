@@ -170,7 +170,7 @@
   let statsRequest=0;
   let codeLoginBusy=false;
   const pref=(key)=>{try{return localStorage.getItem('ddsm:pref:'+key)!=='off';}catch(_){return true;}};
-  let scanSound=pref('sound'),scanVibration=pref('vibration');
+  let scanSound=pref('sound'),scanVibration=pref('vibration'),autoSms=pref('auto-sms');
   let editingId = '';
   let toastTimer = null;
   let cameraStream = null;
@@ -538,7 +538,20 @@
       try{localStorage.setItem(activeStorageKey(),JSON.stringify(data));}catch(_){}
       const completedStop=body.day.rounds.flatMap(r=>r.stops).find(s=>s.id===target.id),completedPhoto=proofBlob;
       $('proofDialog').close();clearProof();render();toast('사진 저장 및 배송완료');
-      if(completedStop){try{openDeliverySms(completedStop,completedPhoto,target.date);}catch(_){toast('배송완료 저장됨 · 문자 안내 화면을 다시 열어 주세요.');}}
+      if(completedStop?.status==='done'){
+        try{
+          if(window.DDSM_NativeSms && autoSms){
+            // Never send until the server has acknowledged both proof and completion.
+            const result=await window.DDSM_NativeSms.send(target.date,String(completedStop.waybill||'').replace(/\s/g,''),String(completedStop.phone||''));
+            if(target.token!==driverToken||date!==target.date)return;
+            if(result==='submitted')toast('배송완료 저장 · 문자 발송 요청됨');
+            else if(result==='duplicate')toast('배송완료 저장 · 이미 문자 요청한 운송장');
+            else if(result==='unknown')toast('배송완료 저장 · 문자 발송 상태 미확인, 문자 앱에서 확인하세요.');
+            else {openDeliverySms(completedStop,completedPhoto,target.date);
+              $('smsStatus').textContent='자동 문자 미발송 · 수신번호, SMS 권한 및 기본 SIM을 확인 후 직접 발송하세요.';}
+          }else openDeliverySms(completedStop,completedPhoto,target.date);
+        }catch(_){toast('배송완료 저장됨 · 문자 발송 상태를 직접 확인하세요.');}
+      }
     }catch(e){$('proofStatus').textContent=e.message+' · 필요하면 작업을 동기화한 뒤 다시 시도하세요.';}
     finally{proofBusy=false;for(const id of ['proofClose','proofTake','proofChoose','receiptTake','receiptChoose','receiptRemove'])$(id).disabled=false;updateProofSave();}
   }
@@ -1568,6 +1581,7 @@
     $('centerCodeForm').classList.toggle('hidden',Boolean(driverToken));
     $('recoveryTools').classList.toggle('hidden',!syncBlocked);
     $('soundToggle').checked=scanSound;$('vibrationToggle').checked=scanVibration;
+    if($('autoSmsSettings')){$('autoSmsSettings').hidden=!window.DDSM_NativeSms;$('autoSmsSettings').classList.toggle('hidden',!window.DDSM_NativeSms);$('autoSmsToggle').checked=autoSms;}
   }
   function openDriverDialog(id){
     stopCamera();$('settingsDialog').close();
@@ -2258,6 +2272,10 @@
     $('centerCodeForm').addEventListener('submit',loginWithCode);
     $('centerCode').addEventListener('input',e=>{e.target.value=e.target.value.replace(/[^0-9]/g,'').slice(0,8);});
     $('centerSettingsDialog').addEventListener('cancel',e=>{if(codeLoginBusy)e.preventDefault();});
+    $('autoSmsToggle')?.addEventListener('change',e=>{
+      autoSms=e.target.checked;try{localStorage.setItem('ddsm:pref:auto-sms',autoSms?'on':'off');}catch(_){}
+      if(autoSms)window.DDSM_NativeSms?.permission();
+    });
     $('soundToggle').addEventListener('change',e=>{scanSound=e.target.checked;try{localStorage.setItem('ddsm:pref:sound',scanSound?'on':'off');}catch(_){}});
     $('vibrationToggle').addEventListener('change',e=>{scanVibration=e.target.checked;try{localStorage.setItem('ddsm:pref:vibration',scanVibration?'on':'off');}catch(_){}});
     $('exportButton').addEventListener('click',exportData);
@@ -2295,3 +2313,4 @@
   if(initialPage==='ledger'&&driverToken)openLedger();
   void connection.then(ok=>{if(ok&&view==='home')openScan();else if(view==='home')$('scanResult').textContent='센터 연결 및 서버 동기화 후 스캔할 수 있습니다.';});
 })();
+
