@@ -215,20 +215,23 @@ def install_driver(app, connect, authenticated_user):
                 return jsonify(ok=False, error="완료 배송 기록이 없습니다."), 404
             stop = matches[0]
             waybill = re.sub(r"[\s-]", "", stop.get("waybill", ""))
-            amount = None
+            amount, recipient_phone = None, ""
             # Shipment identity is date + exact master number, not a customer or
             # ledger lookup. Duplicate/conflicting source rows require manual review.
             if re.fullmatch(r"[0-9]{13}(?:[0-9]{3})?", waybill):
-                records = db.execute("""SELECT business_name,cod_amount,raw_json
+                records = db.execute("""SELECT business_name,cod_amount,raw_json,recipient_phone
                     FROM admin_deliveries WHERE delivery_date=?
                     AND REPLACE(REPLACE(waybill,'-',''),' ','')=? LIMIT 51""",
                     (target, waybill[:13])).fetchall()
                 recipient = compact(stop.get("recipient"))
                 if (len(records) == 1 and recipient
-                        and compact(records[0]["business_name"]) == recipient
-                        and cod_flag(records[0]["cod_amount"]) != "선불"):
-                    amount = original_cod_amount(records[0]["raw_json"])
-            return jsonify(ok=True, account=payment_account(db), cod_amount=amount)
+                        and compact(records[0]["business_name"]) == recipient):
+                    if not stop_id.startswith("manual-"):
+                        recipient_phone = records[0]["recipient_phone"]
+                    if cod_flag(records[0]["cod_amount"]) != "선불":
+                        amount = original_cod_amount(records[0]["raw_json"])
+            return jsonify(ok=True, account=payment_account(db), cod_amount=amount,
+                           recipient_phone=recipient_phone)
 
     @app.get("/ddsm/api/driver/waybill")
     def driver_waybill():

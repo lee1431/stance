@@ -569,7 +569,7 @@
   }
   const SMS_DELIVERY_MESSAGE='안녕하세요. 택배 배송기사입니다. 금일 물품 배송을 완료하였습니다. 감사합니다.';
   let smsPhoto=null,smsReceipt=null,smsToken='',smsSession=0;
-  let smsSendBusy=false,smsComposed=false;
+  let smsSendBusy=false,smsComposed=false,smsPhoneEdited=false,smsPhoneLoading=false;
   let smsPaymentAccount=null,smsPaymentLoading=false,smsAmountEdited=false,smsLegacyPayment=false;
   let smsCapabilities=null,smsCapabilitiesPromise=null;
   function loadSmsCapabilities(){
@@ -583,17 +583,44 @@
   }
   function resetDeliverySms(){
     ++smsSession;smsPhoto=null;smsReceipt=null;smsToken='';
-    smsSendBusy=false;smsComposed=false;smsPaymentAccount=null;smsPaymentLoading=false;smsAmountEdited=false;smsLegacyPayment=false;
+    smsSendBusy=false;smsComposed=false;smsPhoneEdited=false;smsPhoneLoading=false;smsPaymentAccount=null;smsPaymentLoading=false;smsAmountEdited=false;smsLegacyPayment=false;
     $('smsPaymentHint').textContent='';
     for(const id of ['smsPhone','smsAmount','smsBank','smsAccount','smsHolder','smsText'])$(id).value='';
     $('smsRecipient').textContent='';$('smsType').value='delivery';$('smsPaymentFields').hidden=true;
     $('smsStatus').textContent='';updateSmsControls();
   }
+  function normalizeSmsPhone(raw){
+    raw=String(raw||'').trim();
+    if(/^(?:010|\+82[ .-]?10)[ .-]?\d{4}[ .-]?\d{4}$/.test(raw)){
+      const n=raw.replace(/[ .-]/g,'');
+      return n.startsWith('+82')?'0'+n.slice(3):n;
+    }
+    if(/^050[0-9 .-]+$/.test(raw)){
+      const n=raw.replace(/[ .-]/g,'');
+      if(/^050\d{8,9}$/.test(n))return n;
+    }
+    return '';
+  }
   function smsPhoneNumber(){
-    const raw=$('smsPhone').value.trim();
-    if(!/^(?:010|\+82[ .-]?10)[ .-]?\d{4}[ .-]?\d{4}$/.test(raw))return '';
-    const n=raw.replace(/[ .-]/g,'');
-    return n.startsWith('+82')?'0'+n.slice(3):n;
+    return normalizeSmsPhone($('smsPhone').value);
+  }
+  function fillSmsSourcePhone(value){
+    if(!smsPhoneEdited&&!$('smsPhone').value.trim()&&typeof value==='string'){
+      $('smsPhone').value=value.trim();
+    }
+  }
+  async function loadMissingSmsPhone(stop,dayKey,session,token){
+    if(!stop.waybill||String(stop.id||'').startsWith('manual-')||!window.DDSM_Waybill)return;
+    const current=()=>session===smsSession&&token===driverToken&&$('deliverySmsDialog').open;
+    smsPhoneLoading=true;updateSmsControls();
+    try{
+      const data=await lookupWaybill(stop.waybill,dayKey);
+      // Do not fill from a different person if the source changed.
+      if(current()&&stop.recipient&&String(data.recipient||'').trim()===stop.recipient.trim()){
+        fillSmsSourcePhone(data.phone);
+      }
+    }catch(_){/* A missing or unavailable source leaves manual entry available. */}
+    finally{if(current()){smsPhoneLoading=false;updateSmsControls();}}
   }
   function smsPaymentReady(){
     if($('smsType').value!=='payment')return true;
@@ -612,10 +639,11 @@
     const native=!!window.DDSM_NativeSms?.compose;
     const photos=(smsPhoto?1:0)+(smsReceipt?1:0);
     const oldMulti=!!(smsReceipt&&native&&smsCapabilities!==null&&!smsCapabilities.multiPhoto);
+    const safePhone=phone.startsWith('050'),oldSafe=!!(safePhone&&native&&smsCapabilities?.compose&&!smsCapabilities.safeNumber);
     const canAttach=native&&(smsCapabilities===null||smsCapabilities.compose===true)&&!oldMulti;
-    $('smsPhoneHint').textContent=valid?'':'010 휴대전화번호만 발송할 수 있습니다.';
+    $('smsPhoneHint').textContent=oldSafe?'050 안심번호는 최신 DDSM 앱으로 업데이트하세요.':safePhone?'050 안심번호 · 문자/사진 수신 가능 여부는 번호 서비스에 따라 다릅니다.':valid?'':$('smsPhone').value.trim()?'010 휴대전화 또는 050 안심번호를 확인하세요.':smsPhoneLoading||smsPaymentLoading?'센터 수취인 연락처 확인 중…':'등록된 연락처를 가져오지 못했습니다. 송장의 수취인 번호를 입력하세요.';
     $('smsAttachments').textContent=photos?(canAttach?'첨부 '+photos+'장 · 배송 사진'+(smsReceipt?' + 영수증':''):oldMulti?'영수증 자동 첨부는 최신 DDSM 앱이 필요합니다.':'웹에서는 사진을 직접 첨부해야 합니다.'):'';
-    $('smsOpen').disabled=!ready||oldMulti;
+    $('smsOpen').disabled=!ready||oldMulti||oldSafe;
     $('smsOpen').textContent=smsSendBusy?'문자 앱 준비 중…':canAttach&&photos?'사진 첨부하여 문자 앱 열기':'문자 앱 열기';
     for(const id of ['smsSkip','smsPhone','smsType','smsText','smsAmount','smsBank','smsAccount','smsHolder'])$(id).disabled=smsSendBusy;
     for(const id of ['smsBank','smsAccount','smsHolder'])$(id).readOnly=!smsLegacyPayment;
@@ -646,6 +674,7 @@
       }
       if(!response.ok||!result?.ok)throw Error('센터 입금 정보를 불러오지 못했습니다.');
       if(!current())return;
+      fillSmsSourcePhone(result.recipient_phone);
       const a=result.account;
       if(a&&['bank','account','holder'].every(k=>typeof a[k]==='string'&&a[k].trim())){
         smsPaymentAccount=a;
@@ -677,6 +706,7 @@
     }
     const session=smsSession;
     void loadDeliveryPayment(stop,dayKey,session,smsToken);
+    if(!$('smsPhone').value.trim())void loadMissingSmsPhone(stop,dayKey,session,smsToken);
     if(window.DDSM_NativeSms?.capabilities)void loadSmsCapabilities().then(()=>{if(session===smsSession)updateSmsControls();});
   }
   function validateSmsText(){
@@ -687,7 +717,7 @@
   }
   function openSmsApp(){
     if(!validateSmsText())return;
-    const phone=smsPhoneNumber();if(!phone){$('smsStatus').textContent='010 휴대전화번호를 확인하세요.';return;}
+    const phone=smsPhoneNumber();if(!phone){$('smsStatus').textContent='010 휴대전화 또는 050 안심번호를 확인하세요.';return;}
     if(window.DDSM_NativeSms?.capabilities&&window.DDSM_NativeSms?.compose){
       void openNativeSmsComposer(phone);return;
     }
@@ -715,6 +745,7 @@
     try{
       const capabilities=await loadSmsCapabilities();
       if(!stillCurrent())return;
+      if(phone.startsWith('050')&&capabilities.compose&&!capabilities.safeNumber){$('smsStatus').textContent='050 안심번호는 최신 DDSM 앱으로 업데이트하세요.';return;}
       if(receipt&&!capabilities.multiPhoto){$('smsStatus').textContent='영수증 사진 첨부를 위해 최신 DDSM 앱으로 업데이트하세요.';return;}
       if(!capabilities.compose){openLegacySmsApp(phone);return;}
       if(receipt&&!photo)throw Error('배송 사진이 없습니다. 사진 조회에서 다시 시도하세요.');
@@ -738,7 +769,7 @@
   function bindDeliverySms(){
     $('smsSkip').addEventListener('click',()=>{if(!smsSendBusy)$('deliverySmsDialog').close();});
     $('deliverySmsDialog').addEventListener('cancel',e=>{if(smsSendBusy)e.preventDefault();});
-    $('smsPhone').addEventListener('input',updateSmsControls);$('smsText').addEventListener('input',updateSmsControls);
+    $('smsPhone').addEventListener('input',()=>{smsPhoneEdited=true;updateSmsControls();});$('smsText').addEventListener('input',updateSmsControls);
     $('deliverySmsDialog').addEventListener('close',()=>{if(!$('deliverySmsDialog').open)resetDeliverySms();recoverMapInteraction();if(dbmbMode)resumeScan();});
     $('smsType').addEventListener('change',updateSmsText);
     $('smsAmount').addEventListener('input',()=>{smsAmountEdited=true;updateSmsText();});

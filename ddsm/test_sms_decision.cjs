@@ -23,7 +23,7 @@ function harness(capabilities){
   const elements=new Map(),composed=[];
   let resolveCompose=null,composeResult=null,resolvePayment=null,focused=null;
   const account={bank:'테스트은행',account:'123-456789-01',holder:'테스트예금주'};
-  let payment={ok:true,account,cod_amount:5500},paymentStatus=200;
+  let payment={ok:true,account,cod_amount:5500},paymentStatus=200,lookupData=null;
   function get(id){
     assert(html.includes('id="'+id+'"'),'missing DOM element '+id);
     if(!elements.has(id)){
@@ -43,6 +43,7 @@ function harness(capabilities){
   const ctx=vm.createContext({$:get,driverToken:'driver',window:{DDSM_NativeSms:native},navigator:{userAgent:'Android'},location:{href:''},
     DRIVER_API_BASE:'https://example.invalid/',URLSearchParams,fetch:async()=>({ok:paymentStatus===200,status:paymentStatus,json:async()=>resolvePayment?resolvePayment():payment}),
     recoverMapInteraction(){},dbmbMode:false,
+    lookupWaybill:async()=>lookupData,
     FileReader:class{readAsDataURL(blob){this.result='data:image/jpeg;base64,'+blob.encoded;this.onload();}}
   });
   vm.runInContext(block+'\n globalThis.smsTest={openDeliverySms,bindDeliverySms,smsPhoneNumber};',ctx);
@@ -50,10 +51,10 @@ function harness(capabilities){
   return {get,ctx,composed,open:(phone,p=image,r=null)=>ctx.smsTest.openDeliverySms({...stop,phone},p,'2026-12-22',r),
     focused:()=>focused,close:()=>get('smsSkip').fire('click'),click:()=>get('smsOpen').fire('click'),
     defer(fn){resolveCompose=fn;},result(v){composeResult=v;},phone:ctx.smsTest.smsPhoneNumber,
-    payment(v,status=200){payment=v;paymentStatus=status;},deferPayment(fn){resolvePayment=fn;},account};
+    payment(v,status=200){payment=v;paymentStatus=status;},source(v){lookupData=v;ctx.window.DDSM_Waybill={};},deferPayment(fn){resolvePayment=fn;},account};
 }
 async function run(){
-  const h=harness({compose:true,multiPhoto:true});
+  const h=harness({compose:true,multiPhoto:true,safeNumber:true});
   h.open('010-1234-5678',image,receipt);
   assert.equal(h.focused(),'deliverySmsTitle','opening focuses a non-editable heading');
   h.get('smsPhone').focus();
@@ -63,13 +64,33 @@ async function run(){
   assert.match(h.get('smsAttachments').textContent,/첨부 2장/);
   assert.match(h.get('smsRecipient').textContent,/테스트 수취인/);
   h.close();assert.equal(h.get('deliverySmsDialog').open,false);assert.equal(h.composed.length,0);
-  for(const n of ['02-1234-5678','043-123-4567','1588-1234','0507-1234-5678','070-1234-5678','010-****-5678','0101234567','01012345678 / 01098765432','','010-1234-5678 내선 2','011-1234-5678']){
+  for(const n of ['02-1234-5678','043-123-4567','1588-1234','050-123-4567','070-1234-5678','010-****-5678','0101234567','01012345678 / 01098765432','','010-1234-5678 내선 2','011-1234-5678']){
     h.open(n,image,receipt);assert.equal(h.get('smsOpen').disabled,true,n);
     h.click();await tick();assert.equal(h.composed.length,0,n);h.close();
   }
   for(const n of ['01012345678','010-1234-5678','010 1234 5678','010.1234.5678','+82 10-1234-5678','+821012345678']){
     h.open(n);assert.equal(h.phone(),'01012345678',n);assert.equal(h.get('smsOpen').disabled,false,n);h.close();
   }
+  const safe=harness({compose:true,multiPhoto:true,safeNumber:true});
+  for(const [n,normalized] of [['050-12345-6789','050123456789'],['0507-1234-5678','050712345678'],['05012345678','05012345678']]){
+    safe.open(n);await tick();assert.equal(safe.phone(),normalized);assert.equal(safe.get('smsOpen').disabled,false);
+    safe.click();await tick();assert.equal(safe.composed.at(-1)[0],normalized);safe.close();
+  }
+  const sourcePhone=harness({compose:true,multiPhoto:true,safeNumber:true});
+  sourcePhone.source({recipient:'테스트 수취인',phone:'050-12345-6789'});
+  sourcePhone.open('');await tick();assert.equal(sourcePhone.phone(),'050123456789');sourcePhone.close();
+  sourcePhone.source({recipient:'다른 고객',phone:'050-12345-6789'});
+  sourcePhone.open('');await tick();assert.equal(sourcePhone.phone(),'');sourcePhone.close();
+  const oldSafe=harness({compose:true,multiPhoto:true});
+  oldSafe.open('050-12345-6789');await tick();assert.equal(oldSafe.get('smsOpen').disabled,true);
+  assert.match(oldSafe.get('smsPhoneHint').textContent,/업데이트/);oldSafe.click();await tick();assert.equal(oldSafe.composed.length,0);oldSafe.close();
+  safe.payment({ok:true,account:safe.account,cod_amount:null,recipient_phone:'050-12345-6789'});
+  safe.open('');await tick();assert.equal(safe.phone(),'050123456789');assert.equal(safe.get('smsOpen').disabled,false);safe.close();
+  safe.open('010-1234-5678');await tick();assert.equal(safe.phone(),'01012345678');safe.close();
+  let releasePhone;
+  safe.deferPayment(()=>new Promise(r=>{releasePhone=r;}));
+  safe.open('');await tick();safe.get('smsPhone').value='010-9876-5432';safe.get('smsPhone').fire('input');
+  releasePhone({ok:true,recipient_phone:'050-12345-6789'});await tick();assert.equal(safe.phone(),'01098765432');safe.close();safe.deferPayment(null);
   h.open('02-1234-5678',image,receipt);h.get('smsPhone').value='010-9876-5432';h.get('smsPhone').fire('input');
   h.get('smsText').value='수정한 배송 안내';h.get('smsText').fire('input');
   assert.equal(h.get('smsOpen').disabled,false);

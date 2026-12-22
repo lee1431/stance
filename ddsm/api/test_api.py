@@ -560,11 +560,11 @@ class DDSMApiTest(unittest.TestCase):
             self.assertEqual(client.put(settings,headers=admin_a,json={**account,"account":"잘못된 계좌"}).status_code,400)
             self.assertEqual(client.put(settings,headers=admin_a,json=account).get_json()["account"],account)
             self.assertIsNone(client.get(settings,headers=admin_b).get_json()["account"])
-            body=("운송장번호,수취인,주소,착불운임\n"
-                  '1234567890123,테스트고객,테스트주소,"5,500"\n'
-                  "1234567890124,테스트고객,테스트주소,0\n"
-                  "1234567890125,테스트고객,테스트주소,4000\n"
-                  "1234567890125,테스트고객,테스트주소,4000\n").encode("utf-8-sig")
+            body=("운송장번호,수취인,주소,착불운임,수화주 전화번호\n"
+                  '1234567890123,테스트고객,테스트주소,"5,500",050-12345-6789\n'
+                  "1234567890124,테스트고객,테스트주소,0,01012345678\n"
+                  "1234567890125,테스트고객,테스트주소,4000,01012345678\n"
+                  "1234567890125,테스트고객,테스트주소,4000,01012345678\n").encode("utf-8-sig")
             uploaded=client.post(base+"admin/import",headers=admin_a,data={"date":today,"file":(io.BytesIO(body),"manifest.csv")})
             self.assertEqual(uploaded.status_code,200,uploaded.get_json())
             stops=[{"id":f"stop{i}","waybill":f"123456789012{i}","recipient":"테스트고객","status":"done"}
@@ -577,16 +577,34 @@ class DDSMApiTest(unittest.TestCase):
             save_day(driver_a)
             def query(header,stop_id):
                 return client.get(info,headers=header,query_string={"date":today,"stop_id":stop_id})
-            self.assertEqual(query(driver_a,"stop3").get_json(),{"ok":True,"account":account,"cod_amount":5500})
+            self.assertEqual(query(driver_a,"stop3").get_json(),{"ok":True,"account":account,"cod_amount":5500,"recipient_phone":"050-12345-6789"})
             for stop_id in ("stop4","stop5","stop6"):
                 self.assertIsNone(query(driver_a,stop_id).get_json()["cod_amount"])
+            self.assertEqual(query(driver_a,"stop4").get_json()["recipient_phone"],"01012345678")
+            self.assertEqual(query(driver_a,"stop5").get_json()["recipient_phone"],"")
+            self.assertEqual(query(driver_a,"stop6").get_json()["recipient_phone"],"")
             self.assertEqual(query(driver_a,"pending").status_code,404)
             self.assertEqual(query(driver_a2,"stop3").status_code,404)
             save_day(driver_a2)
             self.assertEqual(query(driver_a2,"stop3").get_json()["account"],account)
             save_day(driver_b)
-            self.assertEqual(query(driver_b,"stop3").get_json(),{"ok":True,"account":None,"cod_amount":None})
+            self.assertEqual(query(driver_b,"stop3").get_json(),{"ok":True,"account":None,"cod_amount":None,"recipient_phone":""})
             self.assertEqual(query(admin_a,"stop3").status_code,403)
+
+    def test_import_recipient_phone_precedence_and_second_number(self):
+        from admin import parse_grid
+        rows = parse_grid("연락처", iter([
+            ["운송장번호","수취인","주소","발화주 연락처","전화번호","수화주 전화1","수화주 안심번호"],
+            ["1234567890123","고객A","배송지A","01011112222","01033334444","","050-12345-6789"],
+            ["1234567890124","고객B","배송지B","01011112222","01033334444","01055556666","050-12345-6789"],
+            ["1234567890125","고객C","배송지C","01011112222","01033334444","",""],
+        ]))
+        self.assertEqual([r["standard"]["phone"] for r in rows], ["050-12345-6789","01055556666",""])
+        no_receiver = parse_grid("발송인만", iter([
+            ["운송장번호","수취인","주소","발화주 연락처"],
+            ["1234567890123","고객","배송지","01011112222"],
+        ]))
+        self.assertEqual(no_receiver[0]["raw"]["연락처"], "")
 
     def test_import_keeps_only_four_customer_fields_and_two_address_variants(self):
         from admin import parse_grid

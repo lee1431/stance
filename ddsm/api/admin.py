@@ -76,6 +76,27 @@ def canonical_key(header):
     return max(candidates, default=(0, None))[1]
 
 
+def recipient_phone_columns(headers):
+    """Prefer recipient-specific contact fields; never use sender/branch contacts."""
+    explicit, generic = [], []
+    for index, header in enumerate(headers):
+        label = compact(header)
+        if any(word in label for word in ("발송", "발화주", "송화주", "송하인", "송화인", "보내는", "보낸", "출고", "발신", "영업소")):
+            continue
+        is_recipient = any(word in label for word in (
+            "수화주", "수하인", "수취인", "수령인", "받는분", "받는사람", "수신인",
+            "receiver", "consignee",
+        ))
+        has_contact = any(word in label for word in (
+            "전화", "연락", "휴대", "핸드폰", "안심번호", "phone", "mobile", "tel",
+        ))
+        if is_recipient and has_contact:
+            explicit.append(index)
+        elif LABEL_INDEX.get(label) == "phone" or label in ("안심번호", "휴대전화", "휴대전화번호", "휴대폰"):
+            generic.append(index)
+    return explicit or generic
+
+
 def pick_columns(headers):
     result = {}
     # Exact matches first; qualified matches are secondary.
@@ -87,13 +108,10 @@ def pick_columns(headers):
         field = canonical_key(header)
         if field and field not in result:
             result[field] = index
-    # Reject sender contact fields when the receiver number is not provided.
-    phone_index = result.get("phone")
-    if phone_index is not None and any(
-        word in compact(headers[phone_index])
-        for word in ("발송", "발화주", "송화인", "보내는", "출고", "발신")
-    ):
-        result.pop("phone", None)
+    phone_columns = recipient_phone_columns(headers)
+    result.pop("phone", None)
+    if phone_columns:
+        result["phone"] = phone_columns[0]
     return result
 
 
@@ -221,6 +239,7 @@ def parse_grid(sheet_name, rows):
             if "도로명" in title and "주소" in title:
                 fields["address"] = index
                 break
+    phone_columns = recipient_phone_columns(headers)
     outputs = []
     def walk():
         for offset, row in enumerate(sample[header_at + 1:], start=header_at + 2):
@@ -237,6 +256,8 @@ def parse_grid(sheet_name, rows):
         if cells == headers:
             continue
         standard = {field: cells[i] for field, i in fields.items()}
+        if phone_columns:
+            standard["phone"] = next((cells[i] for i in phone_columns if cells[i].strip()), "")
         if fixed is not None:
             # Receiver has road-name and lot-number addresses. Road-name wins.
             standard["address"] = standard["road_address"] or standard["lot_address"]
