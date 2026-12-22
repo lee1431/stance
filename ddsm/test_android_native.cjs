@@ -8,23 +8,30 @@ vm.runInNewContext(source,{window:old});
 assert(old.DDSM_DeliveryMap.web && old.DDSM_NaverMap.web);
 assert(!old.DDSM_NativeSms);
 
-function element(){
+function element(rect={left:0,top:50,right:360,bottom:450,width:360,height:400}){
   const classes=new Set();
-  return {classList:{add:x=>classes.add(x),contains:x=>classes.has(x),toggle:(x,v)=>v?classes.add(x):classes.delete(x)},
-    style:{},clientWidth:360,clientHeight:600,append(){},addEventListener(){},closest(){return null;},
-    getClientRects(){return [1]},getBoundingClientRect(){return {left:0,top:50,right:360,bottom:450,width:360,height:400}}};
+  return {classList:{add:x=>classes.add(x),remove:x=>classes.delete(x),contains:x=>classes.has(x),toggle:(x,v)=>v?classes.add(x):classes.delete(x)},
+    isConnected:true,style:{},setAttribute(){},scrollIntoView(){},clientWidth:360,clientHeight:600,append(){},addEventListener(){},closest(){return null;},
+    getClientRects(){return [1]},getBoundingClientRect(){return rect}};
 }
 const els=new Map(), sent=[];
 const bridge={postMessage(raw){sent.push(JSON.parse(raw));}};
-let dialogOpen=false;
+let dialogOpen=false,dialogId='proofDialog';
 const document={documentElement:{...element(),clientWidth:360,clientHeight:800},body:{...element(),dataset:{page:'map'}},
   head:{append(){}},getElementById(id){if(!els.has(id))els.set(id,element());return els.get(id);},
-  querySelectorAll(){return dialogOpen?[{id:'proofDialog'}]:[]},createElement:element,addEventListener(){}};
+  querySelectorAll(){return dialogOpen?[{id:dialogId}]:[]},createElement:element,addEventListener(){}};
 const win={DDSMNative:bridge,DDSM_Address:{resolve:async()=>null},addEventListener(){}};
 const ctx={window:win,document,MutationObserver:class{observe(){}},setTimeout,clearTimeout,
   requestAnimationFrame:fn=>setImmediate(fn)};
 vm.runInNewContext(source,ctx);
 (async()=>{
+  const cap=sent.find(x=>x.type==='mapCapabilities');
+  // Legacy APK starts in strip mode, until its capability response enables overlay.
+  assert(document.documentElement.classList.contains('ddsm-native-strip'));
+  bridge.onmessage({data:JSON.stringify({requestId:cap.requestId,overlay:true,routePreview:true})});
+  await Promise.resolve();
+  for(const id of ['mapPopup','pinPopup','mapAddressWarning'])document.getElementById(id).classList.add('hidden');
+  els.set('mapLocate',element({left:260,top:60,right:350,bottom:100,width:90,height:40}));
   let selected=null;
   const dm=win.DDSM_DeliveryMap;
   dm.render('2026-12-22',[
@@ -39,12 +46,29 @@ vm.runInNewContext(source,ctx);
   assert.equal(render.groups[0].id,'two');
   assert.equal(render.groups[0].status,'mixed');
   assert.equal(sent.at(-1).visible,true);
-  bridge.onmessage({data:JSON.stringify({event:'select',key:'2026-12-22|1',id:'two',ids:['one','two']})});
+  assert.equal(sent.at(-1).overlay,true);
+  assert(sent.at(-1).controls.some(r=>r.x===260&&r.y===60&&r.width===90));
+  assert(document.documentElement.classList.contains('ddsm-native-overlay'));
+  bridge.onmessage({data:JSON.stringify({event:'select',key:'2026-12-22|1',id:'two',ids:['one','two'],rx:0.25,ry:0.75})});
   assert.equal(selected[0],'two');assert.equal(selected[1],1);
+  const xy=dm.project({lat:36.990001,lng:127.9});assert.equal(xy.x,90);assert.equal(xy.y,300);
+  document.getElementById('mapPopup').classList.toggle('hidden',false);
+  dm.resumeInteraction();await new Promise(setImmediate);
+  assert(sent.at(-1).controls.some(r=>r.width===360&&r.height===400));
+  document.getElementById('mapPopup').classList.add('hidden');
   dialogOpen=true;dm.resumeInteraction();await new Promise(setImmediate);
   assert.equal(sent.at(-1).visible,false);
   dialogOpen=false;dm.resumeInteraction();await new Promise(setImmediate);
   assert.equal(sent.at(-1).visible,true);
+  dialogOpen=true;dialogId='routeDialog';
+  const route=element({left:10,top:90,right:350,bottom:350,width:340,height:260});
+  const trigger=element();trigger.textContent='추천 순번 지도 보기';
+  assert(dm.showRoutePreview(route,{origin:{lat:36.9,lng:127.9},ordered:[{lat:37,lng:127.91,recipient:'수취인'}]},trigger));
+  await new Promise(setImmediate);
+  assert.equal(sent.find(x=>x.type==='mapRoute').points.length,2);
+  assert.equal(sent.at(-1).mode,'route');assert.equal(sent.at(-1).overlay,false);
+  dialogOpen=false;dm.resumeInteraction();await new Promise(setImmediate);
+  assert.equal(sent.at(-1).mode,'delivery');assert.equal(trigger.disabled,false);
   const sms=win.DDSM_NativeSms.send('2026-12-22','1234567890123','01000000000');
   const req=sent.at(-1);assert.equal(req.type,'smsSend');
   bridge.onmessage({data:JSON.stringify({requestId:req.requestId,status:'submitted'})});
