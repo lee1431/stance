@@ -151,7 +151,7 @@
     async capabilities(){return (await request('smsCapabilities',{},1500))||{};},
     async send(date,waybill,phone){return (await request('smsSend',{date,waybill,phone},8000))?.status||'unknown';},
     async status(date,waybill){return (await request('smsStatus',{date,waybill},2000))?.status||'unknown';},
-    async compose(phone,body,photo=''){return (await request('smsCompose',{phone,body,photo},8000))?.status||'unknown';}
+    async compose(phone,body,photo='',receipt=''){return (await request('smsCompose',{phone,body,photo,receipt},8000))?.status||'unknown';}
   });
 
   document.documentElement.classList.add('ddsm-native-map');
