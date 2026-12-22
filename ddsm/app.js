@@ -1943,9 +1943,10 @@
   }
   async function showRecommendedMap(el, plan, trigger){
     if(!plan.ordered?.length)return;
+    if(window.DDSM_DeliveryMap?.showRoutePreview?.(el,plan,trigger))return;
     trigger.disabled=true;el.classList.remove('hidden');
     try{
-      const maps=await window.DDSM_NaverMap.loadSdk();
+      const maps=await (window.DDSM_NaverMap.loadWebSdk||window.DDSM_NaverMap.loadSdk)();
       if(!el.isConnected||!$('routeDialog').open)return;
       const first=plan.origin||plan.path?.[0]||plan.ordered[0];
       const map=new maps.Map(el,{center:new maps.LatLng(first.lat,first.lng),zoom:12});
