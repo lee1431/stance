@@ -105,6 +105,45 @@ async function run(){
   assert.equal(calls.length,4);
   assert.equal(get('smsNativeSend').disabled,true);
   assert.equal(get('smsOpen').disabled,true);
-  console.log('PASS: per-delivery SMS decision, mobile-only validation, explicit click, skip and duplicate protection (mock bridge; no real SMS)');
+  get('smsSkip').fire('click');
+  const composed=[];
+  let modemStatus='sent';
+  ctx.window.DDSM_NativeSms.capabilities=async()=>({compose:true,sendStatus:true});
+  ctx.window.DDSM_NativeSms.compose=async(...args)=>{composed.push(args);return args[2]?'opened_photo':'opened_text';};
+  ctx.window.DDSM_NativeSms.status=async()=>modemStatus;
+  ctx.setTimeout=setTimeout;
+  ctx.FileReader=class{
+    readAsDataURL(blob){assert.equal(blob.type,'image/jpeg');this.result='data:image/jpeg;base64,/9j/2Q==';this.onload();}
+  };
+  const image={type:'image/jpeg',size:4};
+  api.openDeliverySms({...stop,phone:'01012345678'},image,'2026-12-22');
+  await tick();
+  assert.match(get('smsOpen').textContent,/사진 첨부/);
+  assert.equal(composed.length,0,'opening dialog must not launch composer');
+  get('smsOpen').fire('click');get('smsOpen').fire('click');await tick();
+  assert.equal(composed.length,1);
+  assert.equal(composed[0][0],'01012345678');
+  assert.equal(composed[0][2],'/9j/2Q==');
+  assert.equal(calls.length,4,'MMS composer must not trigger direct SMS');
+  assert.equal(get('smsNativeSend').disabled,true,'avoid direct duplicate after draft launch');
+  assert.match(get('smsStatus').textContent,/직접 발송/);
+  get('smsTextOnly').fire('click');await tick();
+  assert.equal(composed[1][2],'');
+  get('smsSkip').fire('click');
+  api.openDeliverySms({...stop,phone:'02-1234-5678'},image,'2026-12-22');
+  get('smsOpen').fire('click');await tick();assert.equal(composed.length,2);
+  get('smsSkip').fire('click');
+  api.openDeliverySms({...stop,phone:'01012345678'},{type:'image/png',size:4},'2026-12-22');
+  get('smsOpen').fire('click');await tick();assert.equal(composed.length,2);
+  assert.match(get('smsStatus').textContent,/사진/);
+  get('smsSkip').fire('click');
+  open('01012345678');result='submitted';await api.sendDeliverySms();await tick();
+  assert.match(get('smsStatus').textContent,/단말 발송 성공/);
+  get('smsSkip').fire('click');
+  open('01012345678');modemStatus='failed';await api.sendDeliverySms();await tick();
+  assert.match(get('smsStatus').textContent,/단말 발송 실패/);
+  assert.equal(get('smsNativeSend').disabled,true);
+  assert.equal(get('smsOpen').disabled,false,'failed direct send permits manual composer');
+  console.log('PASS: per-delivery SMS, mobile-only validation, explicit click, duplicate protection, photo composer and modem status (mock bridge; no real SMS)');
 }
 run().catch(e=>{console.error(e);process.exitCode=1;});

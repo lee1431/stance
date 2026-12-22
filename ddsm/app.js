@@ -545,10 +545,20 @@
   }
   const SMS_DELIVERY_MESSAGE='안녕하세요. 택배 배송기사입니다. 금일 물품 배송을 완료하였습니다. 감사합니다.';
   let smsPhoto=null,smsFileName='',smsToken='',smsDate='',smsWaybill='',smsSession=0;
-  let smsSendBusy=false,smsFinal=false,smsNativeUnavailable=false;
+  let smsSendBusy=false,smsFinal=false,smsNativeUnavailable=false,smsComposed=false;
+  let smsCapabilities=null,smsCapabilitiesPromise=null;
+  function loadSmsCapabilities(){
+    if(smsCapabilities!==null)return Promise.resolve(smsCapabilities);
+    if(!smsCapabilitiesPromise){
+      const bridge=window.DDSM_NativeSms;
+      smsCapabilitiesPromise=Promise.resolve().then(()=>bridge?.capabilities?.()).then(
+        result=>smsCapabilities=result||{},()=>smsCapabilities={});
+    }
+    return smsCapabilitiesPromise;
+  }
   function resetDeliverySms(){
     ++smsSession;smsPhoto=null;smsFileName='';smsToken='';smsDate='';smsWaybill='';
-    smsSendBusy=false;smsFinal=false;smsNativeUnavailable=false;
+    smsSendBusy=false;smsFinal=false;smsNativeUnavailable=false;smsComposed=false;
     for(const id of ['smsPhone','smsAmount','smsBank','smsAccount','smsHolder','smsText'])$(id).value='';
     $('smsRecipient').textContent='';$('smsType').value='delivery';$('smsPaymentFields').hidden=true;
     $('smsPhoneHint').textContent='';$('smsNativeHint').textContent='';$('smsSkip').textContent='문자 보내지 않고 닫기';
@@ -575,15 +585,19 @@
     const native=!!window.DDSM_NativeSms;
     $('smsPhoneHint').textContent=valid?'확인된 번호 형식: '+phone+' · 실제 수신자가 맞는지 확인하세요.':'010 휴대전화번호만 발송 가능 · 유선·대표·안심번호, 여러 번호 및 미입력은 제외합니다.';
     $('smsNativeSend').hidden=!native;$('smsNativeSend').classList.toggle('hidden',!native);
-    $('smsNativeSend').disabled=!ready||!nativeSmsEligible()||smsNativeUnavailable;
-    $('smsNativeSend').textContent=smsSendBusy?'발송 요청 중…':'문자 발송하기';
+    $('smsNativeSend').disabled=!ready||!nativeSmsEligible()||smsNativeUnavailable||smsComposed;
+    $('smsNativeSend').textContent='문자만 바로 발송 (SMS)';
     $('smsNativeHint').hidden=!native;$('smsNativeHint').classList.toggle('hidden',!native);
     $('smsNativeHint').textContent=nativeSmsEligible()?'위 번호로 배송완료 안내 SMS를 보냅니다. 사진 첨부는 문자 앱을 이용하세요.':'내용을 수정했거나 입금 요청을 선택했습니다. 문자 앱에서 내용을 확인하고 발송하세요.';
     $('smsOpen').disabled=!ready;
     $('smsCopy').disabled=!active||!smsPaymentReady()||!$('smsText').value.trim()||smsSendBusy||smsFinal;
-    $('smsOpen').textContent=native?'문자 앱 열기':'문자 앱에서 발송';
+    const photoComposer=!!(smsCapabilities?.compose&&smsPhoto);
+    $('smsOpen').textContent=photoComposer?'배송 사진 첨부하여 문자 앱 열기':native?'문자 앱 열기':'문자 앱에서 발송';
+    $('smsTextOnly').hidden=!photoComposer;$('smsTextOnly').classList.toggle('hidden',!photoComposer);
+    $('smsTextOnly').disabled=!ready;
+    $('smsComposeHint').textContent=photoComposer?'기본 문자 앱에 사진을 전달합니다. 수신번호·내용·사진을 확인한 후 직접 발송하세요.':smsPhoto?'사진을 저장하거나 공유해서 문자 앱에 첨부할 수 있습니다.':'수신번호와 내용을 확인한 뒤 문자 앱에서 직접 발송하세요.';
     for(const id of ['smsClose','smsSkip','smsPhone','smsType','smsText','smsAmount','smsBank','smsAccount','smsHolder'])$(id).disabled=smsSendBusy;
-    $('smsSkip').textContent=smsFinal?'닫기':'문자 보내지 않고 닫기';
+    $('smsSkip').textContent=smsFinal||smsComposed?'닫기':'문자 보내지 않고 닫기';
   }
   function updateSmsText(){
     const payment=$('smsType').value==='payment';
@@ -603,6 +617,8 @@
     $('smsStatus').textContent='배송 완료 상태는 이미 저장되었습니다. 번호를 확인한 뒤 발송하거나 건너뛰세요.';
     $('smsPhotoDownload').disabled=!blob;$('smsPhotoShare').disabled=!blob;
     if(!$('deliverySmsDialog').open)$('deliverySmsDialog').showModal();
+    const session=smsSession;
+    if(window.DDSM_NativeSms?.capabilities)void loadSmsCapabilities().then(()=>{if(session===smsSession)updateSmsControls();});
   }
   function validateSmsText(){
     if(!smsToken||smsToken!==driverToken||smsSendBusy||smsFinal)return false;
@@ -618,7 +634,7 @@
   }
   // Only the explicit "문자 발송하기" click may call the Android SMS bridge.
   async function sendDeliverySms(){
-    if(!$('deliverySmsDialog').open||!nativeSmsEligible()||smsNativeUnavailable||!validateSmsText())return;
+    if(!$('deliverySmsDialog').open||!nativeSmsEligible()||smsNativeUnavailable||smsComposed||!validateSmsText())return;
     const phone=smsPhoneNumber();if(!phone){$('smsStatus').textContent='010 휴대전화번호를 확인하세요.';return;}
     const session=smsSession, token=smsToken;
     smsSendBusy=true;updateSmsControls();
@@ -640,13 +656,73 @@
       $('smsStatus').textContent=(reasons[result]||'문자 발송이 되지 않았습니다.')+' 필요하면 문자 앱에서 직접 발송하세요.';
     }
     updateSmsControls();
+    if(['submitted','duplicate','unknown'].includes(result)&&window.DDSM_NativeSms?.status&&window.DDSM_NativeSms?.capabilities)
+      void watchSmsStatus(session,token,smsDate,smsWaybill);
   }
-  function openSmsApp(){
+  async function watchSmsStatus(session,token,dayKey,waybill){
+    if(!(await loadSmsCapabilities()).sendStatus)return;
+    const stillCurrent=()=>session===smsSession&&token===driverToken;
+    for(let attempt=0;attempt<12&&stillCurrent();attempt++){
+      let result='unknown';
+      try{result=await window.DDSM_NativeSms.status(dayKey,waybill);}catch(_){}
+      if(!stillCurrent())return;
+      if(result==='sent'){
+        smsFinal=true;$('smsStatus').textContent='문자 단말 발송 성공 · 상대방 수신 여부는 별도 확인이 필요합니다.';updateSmsControls();return;
+      }
+      if(result==='failed'){
+        smsFinal=false;smsNativeUnavailable=true;
+        $('smsStatus').textContent='문자 단말 발송 실패 · 문자 앱에서 번호와 사진을 확인하고 직접 발송하세요.';updateSmsControls();return;
+      }
+      if(result==='invalid')return;
+      await new Promise(resolve=>setTimeout(resolve,1000));
+    }
+    if(stillCurrent())$('smsStatus').textContent='단말 발송 결과 대기 또는 미확인 · 중복 발송하지 말고 문자 앱과 알림을 확인하세요.';
+  }
+  function openSmsApp(withPhoto=true){
     if(!validateSmsText())return;
     const phone=smsPhoneNumber();if(!phone){$('smsStatus').textContent='010 휴대전화번호를 확인하세요.';return;}
+    if(window.DDSM_NativeSms?.capabilities&&window.DDSM_NativeSms?.compose){
+      void openNativeSmsComposer(phone,withPhoto);return;
+    }
+    openLegacySmsApp(phone);
+  }
+  function openLegacySmsApp(phone){
     const ios=/iPhone|iPad|iPod/i.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
     $('smsStatus').textContent=ios?'문자 앱에서 복사한 내용을 붙여넣고 사진을 첨부하세요.':'문자 앱에서 내용과 수신번호를 확인하고 직접 발송하세요.';
     location.href='sms:'+phone+(ios?'':'?body='+encodeURIComponent($('smsText').value));
+  }
+  function smsPhotoBase64(blob){
+    if(!blob||blob.size>300*1024||blob.type!=='image/jpeg')return Promise.reject(Error('배송 사진을 첨부할 수 없습니다.'));
+    return new Promise((resolve,reject)=>{
+      const reader=new FileReader();
+      reader.onload=()=>{const value=String(reader.result||'');if(!value.startsWith('data:image/jpeg;base64,'))reject(Error('사진 형식 오류'));else resolve(value.slice('data:image/jpeg;base64,'.length));};
+      reader.onerror=()=>reject(Error('배송 사진을 읽을 수 없습니다.'));
+      reader.readAsDataURL(blob);
+    });
+  }
+  async function openNativeSmsComposer(phone,withPhoto){
+    const session=smsSession,token=smsToken,body=$('smsText').value,photo=withPhoto?smsPhoto:null;
+    const stillCurrent=()=>session===smsSession&&token===driverToken&&$('deliverySmsDialog').open;
+    smsSendBusy=true;updateSmsControls();$('smsStatus').textContent='문자 앱 준비 중…';
+    try{
+      const capabilities=await loadSmsCapabilities();
+      if(!stillCurrent())return;
+      if(!capabilities.compose){smsComposed=true;openLegacySmsApp(phone);return;}
+      const encoded=photo?await smsPhotoBase64(photo):'';
+      if(!stillCurrent())return;
+      const result=await window.DDSM_NativeSms.compose(phone,body,encoded);
+      if(!stillCurrent())return;
+      if(result==='opened_photo'||result==='opened_text'){
+        smsComposed=true;
+        $('smsStatus').textContent=result==='opened_photo'?'사진을 기본 문자 앱에 전달했습니다. 수신번호·문구·첨부사진을 확인하고 직접 발송하세요.':'기본 문자 앱에서 수신번호와 내용을 확인하고 직접 발송하세요.';
+      }else if(result==='unknown'){
+        smsComposed=true;$('smsStatus').textContent='문자 앱 열기 결과 미확인 · 이미 열렸는지 확인하세요.';
+      }else{
+        const reasons={no_app:'기본 문자 앱을 확인하세요.',invalid:'휴대전화번호 또는 문자 내용을 확인하세요.',invalid_photo:'사진 형식 또는 용량을 확인하세요.',error:'기본 문자 앱에 사진을 전달하지 못했습니다.'};
+        $('smsStatus').textContent=(reasons[result]||'문자 앱을 열지 못했습니다.')+' 사진 저장 후 직접 첨부하거나 사진 없이 문자 앱을 열 수 있습니다.';
+      }
+    }catch(e){if(stillCurrent())$('smsStatus').textContent=e.message||'문자 앱 열기 실패';}
+    finally{if(session===smsSession){smsSendBusy=false;updateSmsControls();}}
   }
   async function shareSmsPhoto(){
     if(!smsPhoto||smsToken!==driverToken)return;
@@ -664,7 +740,7 @@
     $('deliverySmsDialog').addEventListener('close',()=>{if(!$('deliverySmsDialog').open)resetDeliverySms();recoverMapInteraction();if(dbmbMode)resumeScan();});
     $('smsType').addEventListener('change',updateSmsText);
     for(const id of ['smsAmount','smsBank','smsAccount','smsHolder'])$(id).addEventListener('input',updateSmsText);
-    $('smsCopy').addEventListener('click',()=>void copySms());$('smsOpen').addEventListener('click',openSmsApp);
+    $('smsCopy').addEventListener('click',()=>void copySms());$('smsOpen').addEventListener('click',()=>openSmsApp(true));$('smsTextOnly').addEventListener('click',()=>openSmsApp(false));
     $('smsPhotoDownload').addEventListener('click',()=>{if(smsPhoto&&smsToken===driverToken)downloadProof(smsPhoto,smsFileName);});
     $('smsPhotoShare').addEventListener('click',()=>void shareSmsPhoto());
   }
