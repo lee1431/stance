@@ -114,3 +114,10 @@
   #deliveryStatusBody td:last-child:not([colspan]){display:flex;flex-wrap:wrap;gap:6px;padding-top:9px;border-top:1px solid #DEE9E4;margin-top:5px}
   #deliveryStatusBody td:last-child button{flex:1 1 80px;width:auto;min-height:44px;margin:0;padding:8px}
 }
+
+.sms-template-dialog{width:min(600px,calc(100% - 24px));max-height:calc(100dvh - 24px);overflow:auto}
+.sms-template-dialog textarea{font:inherit;color:var(--navy);border:1px solid #C9DCD6;border-radius:10px;padding:11px;width:100%;min-width:0;resize:vertical;line-height:1.6}
+.sms-template-dialog textarea:focus-visible{outline:3px solid #66B7BD;outline-offset:2px}
+.sms-template-help{color:#496D67;line-height:1.7}
+.sms-template-help code{font-family:inherit;font-weight:700;background:#E7F4EE;border-radius:4px;padding:1px 3px;white-space:nowrap}
+.sms-template-dialog .address-dialog-actions{flex-wrap:wrap}

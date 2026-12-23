@@ -6,10 +6,10 @@
 <meta name="theme-color" content="#F8F7F4">
 <title>DDSM | 센터 관리콘솔</title>
 <link rel="icon" href="../favicon.svg?v=vehicle-20261118" type="image/svg+xml">
-<link rel="stylesheet" href="admin.css?v=14-live-responsive">
+<link rel="stylesheet" href="admin.css?v=15-sms-templates">
 <script src="../naver-map.js?v=3-shared-sdk" defer></script>
 <script src="../address-utils.js?v=3-attached-units" defer></script>
-<script src="admin.js?v=28-account-format" defer></script>
+<script src="admin.js?v=29-sms-templates" defer></script>
 </head>
 <body>
 <div class="shell">
@@ -30,7 +30,7 @@
   </form>
  </section>
  <main id="dashboard" hidden>
-  <section class="toolbar"><button id="showDriverCode" class="primary" type="button">기사 연결 코드</button><button id="showPaymentSettings" type="button">입금계좌 설정</button><p id="driverCodeStatus" role="status">기사에게 숫자 8자리 코드를 전달하세요.</p></section>
+  <section class="toolbar"><button id="showDriverCode" class="primary" type="button">기사 연결 코드</button><button id="showPaymentSettings" type="button">입금계좌 설정</button><button id="showSmsTemplates" type="button">문자 문구 설정</button><p id="driverCodeStatus" role="status">기사에게 숫자 8자리 코드를 전달하세요.</p></section>
   <section class="toolbar">
    <div class="date-box"><label for="deliveryDate">조회 날짜</label><input id="deliveryDate" type="date"><button id="refreshBtn" type="button">새로고침</button></div>
    <form id="importForm" class="import-box">
@@ -144,6 +144,19 @@
       <label for="paymentHolder">예금주</label><input id="paymentHolder" required maxlength="40" autocomplete="off">
       <p id="paymentSettingsStatus" role="status">해당 센터 기사들의 입금 요청 문자에 공통 적용됩니다.</p>
       <div class="address-dialog-actions"><button id="closePaymentSettings" type="button">닫기</button><button id="savePaymentSettings" class="primary" type="submit" disabled>계좌 저장</button></div>
+    </form>
+  </dialog>
+  <dialog id="smsTemplatesDialog" class="address-dialog sms-template-dialog" aria-labelledby="smsTemplatesTitle">
+    <h2 id="smsTemplatesTitle">센터 문자 문구 설정</h2>
+    <p id="smsTemplatesCenter"></p>
+    <form id="smsTemplatesForm">
+      <label for="smsTemplateDelivery">배송완료 문자</label>
+      <textarea id="smsTemplateDelivery" rows="4" maxlength="2000" required></textarea>
+      <label for="smsTemplatePayment">배송완료 및 착불금 요청 문자</label>
+      <textarea id="smsTemplatePayment" rows="10" maxlength="2000" required></textarea>
+      <p class="sms-template-help">착불 문자에 <code>{착불금액}</code>, <code>{은행명}</code>, <code>{계좌번호}</code>, <code>{예금주}</code>를 포함하세요. 발송 시 실제 값으로 바뀝니다. 금액에는 '원'을 따로 적으세요.</p>
+      <p id="smsTemplatesStatus" role="status"></p>
+      <div class="address-dialog-actions"><button id="resetSmsTemplates" type="button" disabled>기본문구 복원</button><button id="closeSmsTemplates" type="button">닫기</button><button id="saveSmsTemplates" type="submit" class="primary" disabled>문구 저장</button></div>
     </form>
   </dialog>
   <dialog id="recurringMapDialog" class="address-dialog recurring-map-dialog" aria-labelledby="recurringMapTitle">

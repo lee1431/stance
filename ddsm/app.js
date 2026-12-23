@@ -595,6 +595,8 @@
     finally{proofBusy=false;for(const id of ['proofClose','proofTake','proofChoose','receiptTake','receiptChoose','receiptRemove'])$(id).disabled=false;updateProofSave();}
   }
   const SMS_DELIVERY_MESSAGE='안녕하세요. 택배 배송기사입니다. 금일 물품 배송을 완료하였습니다. 감사합니다.';
+  const SMS_PAYMENT_MESSAGE="안녕하세요. 택배 배송기사입니다.\n\n금일 물품 배송을 완료하였습니다.\n\n입금 요청 금액: {착불금액}원\n입금은행: {은행명}\n계좌번호: {계좌번호}\n예금주: {예금주}\n\n확인 후 입금 부탁드립니다.\n\n감사합니다.";
+  let smsTemplates=null;
   let smsPhoto=null,smsReceipt=null,smsToken='',smsSession=0;
   let smsSendBusy=false,smsComposed=false,smsPhoneEdited=false,smsPhoneLoading=false;
   let smsPaymentAccount=null,smsPaymentLoading=false,smsAmountEdited=false,smsLegacyPayment=false;
@@ -610,7 +612,7 @@
   }
   function resetDeliverySms(){
     ++smsSession;smsPhoto=null;smsReceipt=null;smsToken='';
-    smsSendBusy=false;smsComposed=false;smsPhoneEdited=false;smsPhoneLoading=false;smsPaymentAccount=null;smsPaymentLoading=false;smsAmountEdited=false;smsLegacyPayment=false;
+    smsSendBusy=false;smsComposed=false;smsPhoneEdited=false;smsPhoneLoading=false;smsPaymentAccount=null;smsPaymentLoading=false;smsAmountEdited=false;smsLegacyPayment=false;smsTemplates=null;
     $('smsPaymentHint').textContent='';
     for(const id of ['smsPhone','smsAmount','smsBank','smsAccount','smsHolder','smsText'])$(id).value='';
     $('smsRecipient').textContent='';$('smsType').value='delivery';$('smsPaymentFields').hidden=true;
@@ -662,7 +664,7 @@
   }
   function updateSmsControls(){
     const phone=smsPhoneNumber(), valid=!!phone, active=!!smsToken&&smsToken===driverToken;
-    const ready=active&&valid&&smsPaymentReady()&&!!$('smsText').value.trim()&&!smsSendBusy;
+    const ready=active&&valid&&!smsPaymentLoading&&smsPaymentReady()&&!!$('smsText').value.trim()&&$('smsText').value.length<=4000&&!smsSendBusy;
     const native=!!window.DDSM_NativeSms?.compose;
     const photos=(smsPhoto?1:0)+(smsReceipt?1:0);
     const oldMulti=!!(smsReceipt&&native&&smsCapabilities!==null&&!smsCapabilities.multiPhoto);
@@ -674,7 +676,7 @@
     $('smsOpen').textContent=smsSendBusy?'문자 앱 준비 중…':canAttach&&photos?'사진 첨부하여 문자 앱 열기':'문자 앱 열기';
     for(const id of ['smsSkip','smsPhone','smsType','smsText','smsAmount','smsBank','smsAccount','smsHolder'])$(id).disabled=smsSendBusy;
     for(const id of ['smsBank','smsAccount','smsHolder'])$(id).readOnly=!smsLegacyPayment;
-    $('smsText').disabled=smsSendBusy||($('smsType').value==='payment'&&smsPaymentLoading);
+    $('smsText').disabled=smsSendBusy||smsPaymentLoading;
     $('smsSkip').textContent=smsComposed?'닫기':'문자 보내지 않고 닫기';
   }
   function updateSmsText(){
@@ -682,26 +684,37 @@
     $('smsPaymentFields').hidden=!payment;
     const amount=$('smsAmount').value.replace(/[,\s]/g,'');
     const account=smsCurrentAccount()||{};
-    let text='안녕하세요. 택배 배송기사입니다.\n\n금일 물품 배송을 완료하였습니다.';
-    if(payment)text+='\n\n입금 요청 금액: '+(/^[0-9]{1,10}$/.test(amount)&&Number(amount)>0?Number(amount).toLocaleString('ko-KR'):'[금액]')+'원\n입금은행: '+(account.bank||'[은행명]')+'\n계좌번호: '+(account.account||'[계좌번호]')+'\n예금주: '+(account.holder||'[예금주]')+'\n\n확인 후 입금 부탁드립니다.';
-    $('smsText').value=payment?text+'\n\n감사합니다.':SMS_DELIVERY_MESSAGE;
+    const variables={
+      착불금액:/^[0-9]{1,10}$/.test(amount)&&Number(amount)>0?Number(amount).toLocaleString('ko-KR'):'[금액]',
+      은행명:account.bank||'[은행명]',계좌번호:account.account||'[계좌번호]',예금주:account.holder||'[예금주]'
+    };
+    const template=payment?(smsTemplates?.payment||SMS_PAYMENT_MESSAGE):(smsTemplates?.delivery||SMS_DELIVERY_MESSAGE);
+    $('smsText').value=payment?template.replace(/\{(착불금액|은행명|계좌번호|예금주)\}/g,(_,key)=>variables[key]):template;
     updateSmsControls();
   }
   async function loadDeliveryPayment(stop,dayKey,session,token){
     const current=()=>session===smsSession&&token===driverToken&&$('deliverySmsDialog').open;
+    const controller=typeof AbortController==='function'?new AbortController():null;
+    const timer=controller?setTimeout(()=>controller.abort(),8000):null;
     try{
       const query=new URLSearchParams({date:dayKey,stop_id:stop.id});
-      const response=await fetch(DRIVER_API_BASE+'payment-info?'+query,{credentials:'omit',cache:'no-store',headers:{Authorization:'Bearer '+token}});
+      const response=await fetch(DRIVER_API_BASE+'payment-info?'+query,{credentials:'omit',cache:'no-store',headers:{Authorization:'Bearer '+token},...(controller?{signal:controller.signal}:{})});
       const result=await response.json().catch(()=>null);
       // Older center deployments have no route. Preserve the existing manual
       // payment workflow until the center server has been upgraded.
       if(response.status===404&&!result){
-        if(current()){smsLegacyPayment=true;$('smsPaymentHint').textContent='구버전 센터 API · 서버 업데이트 전까지 계좌와 금액을 직접 입력하세요.';}
+        if(current()){smsLegacyPayment=true;$('smsPaymentHint').textContent='구버전 센터 API · 서버 업데이트 전까지 계좌와 금액을 직접 입력하세요.';$('smsStatus').textContent='센터 서버 업데이트 전까지 기본 문자 문구를 사용합니다.';}
         return;
       }
       if(!response.ok||!result?.ok)throw Error('센터 입금 정보를 불러오지 못했습니다.');
       if(!current())return;
       fillSmsSourcePhone(result.recipient_phone);
+      const templates=result.templates;
+      if(templates&&['delivery','payment'].every(key=>typeof templates[key]==='string'&&templates[key].trim()&&templates[key].length<=2000)){
+        const required=['{착불금액}','{은행명}','{계좌번호}','{예금주}'];
+        if(required.every(key=>templates.payment.includes(key)))smsTemplates=templates;
+      }
+      if(!smsTemplates)$('smsStatus').textContent='센터 문구 설정을 확인할 수 없어 기본 문구를 사용합니다.';
       const a=result.account;
       if(a&&['bank','account','holder'].every(k=>typeof a[k]==='string'&&a[k].trim())){
         smsPaymentAccount=a;
@@ -712,18 +725,23 @@
       if(known&&!smsAmountEdited)$('smsAmount').value=String(amount);
       $('smsPaymentHint').textContent=!smsPaymentAccount?'센터 관리자에게 공통 입금계좌 등록을 요청하세요.':known?'송장 원본 착불요금 · 발송 전 금액 확인':'송장에 확정된 착불요금이 없습니다. 금액을 직접 입력하세요.';
     }catch(_){
-      if(current())$('smsPaymentHint').textContent='센터 입금 정보 조회 실패 · 서버 업데이트 또는 연결 상태를 확인하세요.';
+      if(current()){
+        $('smsPaymentHint').textContent='센터 입금 정보 조회 실패 · 서버 업데이트 또는 연결 상태를 확인하세요.';
+        $('smsStatus').textContent='센터 문구를 조회하지 못해 기본 문구를 사용합니다.';
+      }
     }finally{
+      if(timer!==null)clearTimeout(timer);
       if(current()){
         smsPaymentLoading=false;
-        if($('smsType').value==='payment')updateSmsText();else updateSmsControls();
+        if($('smsStatus').textContent==='센터 문자 문구 확인 중…')$('smsStatus').textContent='';
+        updateSmsText();
       }
     }
   }
   function openDeliverySms(stop,blob,dayKey,receipt=null){
     resetDeliverySms();smsPhoto=blob;smsReceipt=receipt;smsToken=driverToken;
     $('smsRecipient').textContent=[stop.recipient||'수취인 미입력',stop.address,stop.waybill?'운송장 '+stop.waybill:''].filter(Boolean).join(' · ');
-    smsPaymentLoading=true;$('smsPaymentHint').textContent='센터 계좌 및 착불요금 조회 중…';
+    smsPaymentLoading=true;$('smsPaymentHint').textContent='센터 계좌 및 착불요금 조회 중…';$('smsStatus').textContent='센터 문자 문구 확인 중…';
     $('smsPhone').value=stop.phone||'';updateSmsText();
     // Focus a non-editable heading before the first input can open the IME.
     // autofocus handles showModal; explicit focus covers older Android WebViews.
@@ -738,8 +756,9 @@
   }
   function validateSmsText(){
     if(!smsToken||smsToken!==driverToken||smsSendBusy||!$('deliverySmsDialog').open)return false;
+    if(smsPaymentLoading){$('smsStatus').textContent='센터 문자 문구 확인 중…';return false;}
     if(!smsPaymentReady()){$('smsStatus').textContent=smsPaymentLoading?'입금 정보를 불러오는 중입니다.':!smsCurrentAccount()?(smsLegacyPayment?'입금 계좌 정보를 입력하세요.':'센터 입금계좌가 등록되어 있지 않거나 확인되지 않았습니다.'):'입금 요청 금액을 확인하세요.';return false;}
-    if(!$('smsText').value.trim()){$('smsStatus').textContent='문자 내용을 입력하세요.';return false;}
+    if(!$('smsText').value.trim()||$('smsText').value.length>4000){$('smsStatus').textContent='문자 내용을 4,000자 이하로 입력하세요.';return false;}
     return true;
   }
   function openSmsApp(){

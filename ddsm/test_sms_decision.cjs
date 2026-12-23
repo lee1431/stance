@@ -69,7 +69,7 @@ async function run(){
     h.click();await tick();assert.equal(h.composed.length,0,n);h.close();
   }
   for(const n of ['01012345678','010-1234-5678','010 1234 5678','010.1234.5678','+82 10-1234-5678','+821012345678']){
-    h.open(n);assert.equal(h.phone(),'01012345678',n);assert.equal(h.get('smsOpen').disabled,false,n);h.close();
+    h.open(n);await tick();assert.equal(h.phone(),'01012345678',n);assert.equal(h.get('smsOpen').disabled,false,n);h.close();
   }
   const safe=harness({compose:true,multiPhoto:true,safeNumber:true});
   for(const [n,normalized] of [['050-12345-6789','050123456789'],['0507-1234-5678','050712345678'],['05012345678','05012345678']]){
@@ -91,7 +91,7 @@ async function run(){
   safe.deferPayment(()=>new Promise(r=>{releasePhone=r;}));
   safe.open('');await tick();safe.get('smsPhone').value='010-9876-5432';safe.get('smsPhone').fire('input');
   releasePhone({ok:true,recipient_phone:'050-12345-6789'});await tick();assert.equal(safe.phone(),'01098765432');safe.close();safe.deferPayment(null);
-  h.open('02-1234-5678',image,receipt);h.get('smsPhone').value='010-9876-5432';h.get('smsPhone').fire('input');
+  h.open('02-1234-5678',image,receipt);await tick();h.get('smsPhone').value='010-9876-5432';h.get('smsPhone').fire('input');
   h.get('smsText').value='수정한 배송 안내';h.get('smsText').fire('input');
   assert.equal(h.get('smsOpen').disabled,false);
   let release;h.defer(()=>new Promise(r=>{release=r;}));
@@ -102,19 +102,19 @@ async function run(){
   release('opened_photos');await tick();h.defer(null);
   assert.match(h.get('smsStatus').textContent,/사진 2장/);
   h.close();
-  h.open('01012345678',image);assert.match(h.get('smsAttachments').textContent,/첨부 1장/);
+  h.open('01012345678',image);await tick();assert.match(h.get('smsAttachments').textContent,/첨부 1장/);
   h.click();await tick();assert.equal(h.composed[1][3],'','receipt from prior stop must not leak');
   h.close();
-  h.open('01012345678',image,{...receipt,size:601*1024});h.click();await tick();
+  h.open('01012345678',image,{...receipt,size:601*1024});await tick();h.click();await tick();
   assert.equal(h.composed.length,2,'invalid receipt must not silently send delivery only');
   assert.match(h.get('smsStatus').textContent,/영수증/);h.close();
-  h.open('01012345678',image,receipt);h.result('opened_photo');h.click();await tick();
+  h.open('01012345678',image,receipt);await tick();h.result('opened_photo');h.click();await tick();
   assert.match(h.get('smsStatus').textContent,/첨부 결과 미확인/);h.close();
   const old=harness({compose:true});old.open('01012345678',image,receipt);await tick();
   assert.equal(old.get('smsOpen').disabled,true);assert.match(old.get('smsAttachments').textContent,/최신/);
   old.click();await tick();assert.equal(old.composed.length,0);old.close();
-  old.open('01012345678',image);old.click();await tick();assert.equal(old.composed[0][2],'DELIVERY');old.close();
-  const web=harness(null);web.open('01012345678',image,receipt);assert.match(web.get('smsAttachments').textContent,/직접 첨부/);
+  old.open('01012345678',image);await tick();old.click();await tick();assert.equal(old.composed[0][2],'DELIVERY');old.close();
+  const web=harness(null);web.open('01012345678',image,receipt);await tick();assert.match(web.get('smsAttachments').textContent,/직접 첨부/);
   web.click();assert.match(web.ctx.location.href,/^sms:01012345678\?body=/);
   const pay=harness({compose:true,multiPhoto:true});
   pay.open('01012345678',image,receipt);await tick();
@@ -158,6 +158,27 @@ async function run(){
     pay.get(id).value=value;pay.get(id).fire('input');
   }
   assert.equal(pay.get('smsOpen').disabled,false);pay.close();
+  // The selected center's two templates retain their literal layout and replace payment variables.
+  const center=harness({compose:true,multiPhoto:true});
+  const templates={delivery:'우리센터 배송 완료\n감사합니다!',payment:'배송 완료\n착불 {착불금액}원\n{은행명} {계좌번호}\n{예금주}에게 부탁드립니다.'};
+  center.payment({ok:true,account:center.account,cod_amount:5500,templates});
+  center.open('01012345678');assert.equal(center.get('smsOpen').disabled,true,'wait for center template before composing');
+  await tick();assert.equal(center.get('smsText').value,templates.delivery);
+  center.click();await tick();assert.equal(center.composed[0][1],templates.delivery);
+  center.get('smsType').value='payment';center.get('smsType').fire('change');
+  assert.equal(center.get('smsText').value,'배송 완료\n착불 5,500원\n테스트은행 '+center.account.account+'\n테스트예금주에게 부탁드립니다.');
+  center.get('smsAmount').value='8000';center.get('smsAmount').fire('input');assert.match(center.get('smsText').value,/착불 8,000원/);
+  center.click();await tick();assert.equal(center.composed[1][1],center.get('smsText').value);center.close();
+  // New session without a stored template uses defaults and cannot inherit another session.
+  center.payment({ok:true,account:center.account,cod_amount:5500});
+  center.open('01012345678');await tick();assert.notEqual(center.get('smsText').value,templates.delivery);center.close();
+  // An old response must not override the currently opened center/stop's template.
+  let resolveOldTemplate;
+  center.deferPayment(()=>new Promise(r=>{resolveOldTemplate=r;}));
+  center.open('01012345678');await tick();center.close();center.deferPayment(null);
+  center.payment({ok:true,account:center.account,cod_amount:5500,templates:{...templates,delivery:'새 센터 문구'}});
+  center.open('01012345678');await tick();resolveOldTemplate({ok:true,templates});await tick();
+  assert.equal(center.get('smsText').value,'새 센터 문구');center.close();
   // Historical proof reopens only after the saved receipt lookup, and does not
   // mistake arbitrary server errors for an absent optional receipt.
   assert.match(source,/openDeliverySms\(stop,photo,dayKey,receipt\)/);
@@ -214,6 +235,28 @@ async function run(){
   savedAccount=null;
   await adminContext.save({preventDefault(){}});
   assert.equal(savedAccount,null,'do not silently normalize an invalid account');
+  // Console settings load and save each template literally.
+  const templateStart=adminSource.indexOf('  let smsTemplatesSeq='),templateEnd=adminSource.indexOf('  function mapNotice(',templateStart);
+  assert(templateStart>=0&&templateEnd>templateStart);
+  const fields=new Map();
+  const el=id=>{if(!fields.has(id))fields.set(id,{value:'',textContent:'',disabled:false,open:false,showModal(){this.open=true;}});return fields.get(id);};
+  const defaults={delivery:'기본 안내',payment:'{착불금액} {은행명} {계좌번호} {예금주}'};
+  let putBody=null;
+  const templateContext=vm.createContext({$:el,currentCenter:{name:'테스트센터'},authToken:'token',
+    say:(id,message)=>{el(id).textContent=message;},get:async path=>{assert.equal(path,'admin/sms-templates');return {templates,defaults};},
+    api:async(path,opts)=>{assert.equal(path,'admin/sms-templates');assert.equal(opts.method,'PUT');putBody=opts.body;return {templates:opts.body};}});
+  vm.runInContext(adminSource.slice(templateStart,templateEnd)+'\n globalThis.settings={showSmsTemplates,saveSmsTemplates,resetSmsTemplates};',templateContext);
+  await templateContext.settings.showSmsTemplates();
+  assert.equal(el('smsTemplateDelivery').value,templates.delivery);
+  assert.equal(el('smsTemplatePayment').value,templates.payment);
+  el('smsTemplateDelivery').value='수정된 문구\n줄바꿈 유지';
+  await templateContext.settings.saveSmsTemplates({preventDefault(){}});
+  assert.equal(putBody.delivery,'수정된 문구\n줄바꿈 유지');
+  assert.equal(putBody.payment,templates.payment);
+  templateContext.settings.resetSmsTemplates();
+  assert.equal(el('smsTemplateDelivery').value,defaults.delivery);
+  assert.equal(el('smsTemplatePayment').value,defaults.payment);
+  assert.equal(putBody.delivery,'수정된 문구\n줄바꿈 유지','reset is not saved until explicit save');
   console.log('PASS: one composer button, skip, valid mobile, optional receipt, no stale attachment, two-photo native handshake, center payment defaults, manual COD, late response and legacy fallback (mock only)');
 }
 run().catch(e=>{console.error(e);process.exitCode=1;});

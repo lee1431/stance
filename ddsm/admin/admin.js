@@ -186,6 +186,65 @@
       if(seq===paymentSettingsSeq){paymentSettingsBusy=false;paymentSettingsEnabled(true);$('closePaymentSettings').disabled=false;}
     }
   }
+  let smsTemplatesSeq=0,smsTemplatesBusy=false,smsTemplatesDefaults=null;
+  const smsTemplateFields=['smsTemplateDelivery','smsTemplatePayment'];
+  function smsTemplatesEnabled(enabled){
+    for(const id of smsTemplateFields)$(id).disabled=!enabled;
+    $('saveSmsTemplates').disabled=!enabled;
+    $('resetSmsTemplates').disabled=!enabled||!smsTemplatesDefaults;
+  }
+  function clearSmsTemplates(){
+    ++smsTemplatesSeq;smsTemplatesBusy=false;smsTemplatesDefaults=null;
+    for(const id of smsTemplateFields)$(id).value='';
+    smsTemplatesEnabled(false);$('closeSmsTemplates').disabled=false;
+  }
+  function fillSmsTemplates(templates){
+    $('smsTemplateDelivery').value=templates.delivery;
+    $('smsTemplatePayment').value=templates.payment;
+  }
+  function validSmsTemplates(value){
+    return value&&['delivery','payment'].every(key=>typeof value[key]==='string'&&value[key].trim());
+  }
+  async function showSmsTemplates(){
+    if(!currentCenter||!authToken)return;
+    clearSmsTemplates();const seq=smsTemplatesSeq,token=authToken;
+    const current=()=>seq===smsTemplatesSeq&&token===authToken&&$('smsTemplatesDialog').open;
+    say('smsTemplatesCenter',currentCenter.name+' · 소속 기사 공통');
+    say('smsTemplatesStatus','센터 문구 불러오는 중…');
+    $('smsTemplatesDialog').showModal();
+    try{
+      const result=await get('admin/sms-templates');
+      if(!current())return;
+      if(!validSmsTemplates(result.templates)||!validSmsTemplates(result.defaults))throw Error('문구 응답 형식 오류');
+      smsTemplatesDefaults=result.defaults;fillSmsTemplates(result.templates);smsTemplatesEnabled(true);
+      say('smsTemplatesStatus','편집 후 저장하면 이 센터에만 반영됩니다.');
+    }catch(e){if(current())say('smsTemplatesStatus','문구 조회 실패 · 센터 API 업데이트 또는 연결 상태를 확인하세요. '+e.message);}
+  }
+  async function saveSmsTemplates(event){
+    event.preventDefault();
+    if(!currentCenter||!authToken||smsTemplatesBusy||$('saveSmsTemplates').disabled)return;
+    const seq=smsTemplatesSeq,token=authToken;
+    const current=()=>seq===smsTemplatesSeq&&token===authToken&&$('smsTemplatesDialog').open;
+    const templates={delivery:$('smsTemplateDelivery').value,payment:$('smsTemplatePayment').value};
+    if(!validSmsTemplates(templates)||Object.values(templates).some(value=>value.length>2000)){
+      say('smsTemplatesStatus','두 문구를 2,000자 이하로 입력하세요.');return;
+    }
+    const required=['{착불금액}','{은행명}','{계좌번호}','{예금주}'];
+    if(!required.every(key=>templates.payment.includes(key))){say('smsTemplatesStatus','착불 문자에는 네 가지 자동입력 항목을 모두 포함하세요.');return;}
+    smsTemplatesBusy=true;smsTemplatesEnabled(false);$('closeSmsTemplates').disabled=true;
+    say('smsTemplatesStatus','문구 저장 중…');
+    try{
+      const result=await api('admin/sms-templates',{method:'PUT',body:templates});
+      if(!current())return;
+      if(!validSmsTemplates(result.templates))throw Error('저장 응답 형식 오류');
+      fillSmsTemplates(result.templates);say('smsTemplatesStatus','저장 완료 · 이 센터 기사들의 다음 문자 창에 반영됩니다.');
+    }catch(e){if(current())say('smsTemplatesStatus',e.message||'문구 저장 실패');}
+    finally{if(current()){smsTemplatesBusy=false;smsTemplatesEnabled(true);$('closeSmsTemplates').disabled=false;}}
+  }
+  function resetSmsTemplates(){
+    if(smsTemplatesBusy||!smsTemplatesDefaults)return;
+    fillSmsTemplates(smsTemplatesDefaults);say('smsTemplatesStatus','기본문구로 복원했습니다. 문구 저장을 눌러 적용하세요.');
+  }
   function mapNotice(message, small=false) {
     const el = $('mapPlaceholder');
     el.textContent = message;
@@ -919,6 +978,12 @@
     $('closePaymentSettings').addEventListener('click',()=>$('paymentSettingsDialog').close());
     $('paymentSettingsDialog').addEventListener('cancel',e=>{if(paymentSettingsBusy)e.preventDefault();});
     $('paymentSettingsDialog').addEventListener('close',clearPaymentSettings);
+    $('showSmsTemplates').addEventListener('click',showSmsTemplates);
+    $('smsTemplatesForm').addEventListener('submit',saveSmsTemplates);
+    $('resetSmsTemplates').addEventListener('click',resetSmsTemplates);
+    $('closeSmsTemplates').addEventListener('click',()=>$('smsTemplatesDialog').close());
+    $('smsTemplatesDialog').addEventListener('cancel',e=>{if(smsTemplatesBusy)e.preventDefault();});
+    $('smsTemplatesDialog').addEventListener('close',clearSmsTemplates);
     $('renewDriverCode').addEventListener('click',()=>void issueDriverCode(true));
     $('copyDriverCode').addEventListener('click',copyDriverCode);
     $('closeDriverCode').addEventListener('click',()=>$('driverCodeDialog').close());

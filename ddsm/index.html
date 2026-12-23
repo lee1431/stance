@@ -14,7 +14,7 @@
   <script src="waybill.js?v=2-normalized" defer></script>
   <script src="center-link.js?v=3-code" defer></script>
   <script src="android-native.js?v=5-native-photo" defer></script>
-  <script src="app.js?v=67-account-literal" defer></script>
+  <script src="app.js?v=68-center-sms-templates" defer></script>
   <script src="theme.js?v=1" defer></script>
   <script src="motion.js?v=1" defer></script>
 </head>
@@ -230,7 +230,7 @@
     <p id="smsRecipient" class="dialog-description"></p>
     <label class="input-label" for="smsPhone">고객 전화번호</label><input id="smsPhone" type="tel" autocomplete="off" maxlength="25" placeholder="010 휴대전화 / 050 안심번호">
     <p id="smsPhoneHint" class="dialog-footnote" role="status"></p>
-    <label class="input-label" for="smsType">안내 유형</label><select id="smsType"><option value="delivery">배송완료 안내</option><option value="payment">배송완료 및 입금 요청</option></select>
+    <label class="input-label" for="smsType">안내 유형</label><select id="smsType"><option value="delivery">배송완료 안내</option><option value="payment">배송완료 및 착불금 요청</option></select>
     <fieldset id="smsPaymentFields" hidden style="margin:10px 0;padding:8px;border:1px solid currentColor;border-radius:8px">
       <legend>입금 요청 정보</legend>
       <p id="smsPaymentHint" class="dialog-footnote" role="status"></p>

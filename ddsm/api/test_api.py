@@ -561,6 +561,24 @@ class DDSMApiTest(unittest.TestCase):
             self.assertEqual(client.put(settings,headers=admin_a,json=account).get_json()["account"],account)
             self.assertEqual(client.get(settings,headers=admin_a).get_json()["account"],account)
             self.assertIsNone(client.get(settings,headers=admin_b).get_json()["account"])
+            from admin import SMS_DEFAULT_TEMPLATES
+            templates_url=base+"admin/sms-templates"
+            templates_a={"delivery":"A센터에서 배송 완료했습니다.\n감사합니다.",
+                         "payment":"A센터 배송 완료\n착불 {착불금액}원\n{은행명} {계좌번호}\n{예금주}"}
+            templates_b={"delivery":"B센터 배송 완료 안내",
+                         "payment":"B센터 착불 요청: {착불금액}원 / {은행명} / {계좌번호} / {예금주}"}
+            self.assertEqual(client.get(templates_url,headers=admin_a).get_json()["templates"],SMS_DEFAULT_TEMPLATES)
+            self.assertEqual(client.get(templates_url,headers=driver_a).status_code,403)
+            self.assertEqual(client.put(templates_url,headers=driver_a,json=templates_a).status_code,403)
+            self.assertEqual(client.put(templates_url,headers=admin_a,json={**templates_a,"payment":"누락된 자동입력"}).status_code,400)
+            self.assertEqual(client.put(templates_url,headers=admin_a,json={**templates_a,"payment":templates_a["payment"]+" {잘못된항목}"}).status_code,400)
+            self.assertEqual(client.put(templates_url,headers=admin_a,json={**templates_a,"delivery":"a"*2001}).status_code,400)
+            self.assertEqual(client.put(templates_url,headers=admin_a,json=templates_a).get_json()["templates"],templates_a)
+            self.assertEqual(client.get(templates_url,headers=admin_a).get_json()["templates"],templates_a)
+            self.assertEqual(client.get(templates_url,headers=admin_b).get_json()["templates"],SMS_DEFAULT_TEMPLATES)
+            self.assertEqual(client.put(templates_url,headers=admin_b,json=templates_b).get_json()["templates"],templates_b)
+            self.assertEqual(client.get(templates_url,headers=admin_a).get_json()["templates"],templates_a)
+
             body=("운송장번호,수취인,주소,착불운임,수화주 전화번호\n"
                   '1234567890123,테스트고객,테스트주소,"5,500",050-12345-6789\n'
                   "1234567890124,테스트고객,테스트주소,0,01012345678\n"
@@ -578,7 +596,7 @@ class DDSMApiTest(unittest.TestCase):
             save_day(driver_a)
             def query(header,stop_id):
                 return client.get(info,headers=header,query_string={"date":today,"stop_id":stop_id})
-            self.assertEqual(query(driver_a,"stop3").get_json(),{"ok":True,"account":account,"cod_amount":5500,"recipient_phone":"050-12345-6789"})
+            self.assertEqual(query(driver_a,"stop3").get_json(),{"ok":True,"account":account,"cod_amount":5500,"recipient_phone":"050-12345-6789","templates":templates_a})
             for stop_id in ("stop4","stop5","stop6"):
                 self.assertIsNone(query(driver_a,stop_id).get_json()["cod_amount"])
             self.assertEqual(query(driver_a,"stop4").get_json()["recipient_phone"],"01012345678")
@@ -588,8 +606,9 @@ class DDSMApiTest(unittest.TestCase):
             self.assertEqual(query(driver_a2,"stop3").status_code,404)
             save_day(driver_a2)
             self.assertEqual(query(driver_a2,"stop3").get_json()["account"],account)
+            self.assertEqual(query(driver_a2,"stop3").get_json()["templates"],templates_a)
             save_day(driver_b)
-            self.assertEqual(query(driver_b,"stop3").get_json(),{"ok":True,"account":None,"cod_amount":None,"recipient_phone":""})
+            self.assertEqual(query(driver_b,"stop3").get_json(),{"ok":True,"account":None,"cod_amount":None,"recipient_phone":"","templates":templates_b})
             self.assertEqual(query(admin_a,"stop3").status_code,403)
 
     def test_import_recipient_phone_precedence_and_second_number(self):

@@ -205,7 +205,7 @@ def install_driver(app, connect, authenticated_user):
         target, stop_id = request.args.get("date", ""), request.args.get("stop_id", "")
         if not valid_date(target) or not re.fullmatch(r"[A-Za-z0-9_-]{1,100}", stop_id):
             return jsonify(ok=False, error="배송 정보 형식 오류"), 400
-        from admin import compact, original_cod_amount, payment_account, cod_flag
+        from admin import compact, original_cod_amount, payment_account, cod_flag, sms_templates
         with closing(connect()) as db:
             day = db.execute("SELECT day_json FROM ddsm_driver_days WHERE user_id=? AND delivery_date=?",
                              (user["id"], target)).fetchone()
@@ -231,7 +231,7 @@ def install_driver(app, connect, authenticated_user):
                     if cod_flag(records[0]["cod_amount"]) != "선불":
                         amount = original_cod_amount(records[0]["raw_json"])
             return jsonify(ok=True, account=payment_account(db), cod_amount=amount,
-                           recipient_phone=recipient_phone)
+                           recipient_phone=recipient_phone, templates=sms_templates(db))
 
     @app.get("/ddsm/api/driver/waybill")
     def driver_waybill():

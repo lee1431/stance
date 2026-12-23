@@ -209,6 +209,53 @@ def validate_payment_account(value):
     return result
 
 
+SMS_DEFAULT_TEMPLATES = {
+    "delivery": "안녕하세요. 택배 배송기사입니다. 금일 물품 배송을 완료하였습니다. 감사합니다.",
+    "payment": "안녕하세요. 택배 배송기사입니다.\n\n금일 물품 배송을 완료하였습니다.\n\n입금 요청 금액: {착불금액}원\n입금은행: {은행명}\n계좌번호: {계좌번호}\n예금주: {예금주}\n\n확인 후 입금 부탁드립니다.\n\n감사합니다.",
+}
+SMS_PAYMENT_FIELDS = {
+    "{착불금액}": 14, "{은행명}": 60, "{계좌번호}": 40, "{예금주}": 80,
+}
+
+
+def sms_templates(db):
+    row = db.execute("SELECT delivery,payment FROM ddsm_sms_templates WHERE id=1").fetchone()
+    return dict(row) if row else dict(SMS_DEFAULT_TEMPLATES)
+
+
+def validate_sms_templates(value):
+    if not isinstance(value, dict):
+        raise ValueError("문자 문구 형식 오류")
+    result = {}
+    for key in ("delivery", "payment"):
+        raw = value.get(key)
+        if not isinstance(raw, str) or not raw.strip() or re.search(r"[\x00-\x08\x0b-\x1f\x7f]", raw):
+            raise ValueError("두 문자 문구를 올바르게 입력하세요.")
+        try:
+            length = len(raw.encode("utf-16-le")) // 2
+        except UnicodeEncodeError:
+            raise ValueError("문자 문구에 잘못된 문자가 있습니다.")
+        if length > 2000:
+            raise ValueError("각 문자 문구는 2,000자 이하로 작성하세요.")
+        result[key] = raw
+    payment = result["payment"]
+    for token in SMS_PAYMENT_FIELDS:
+        if token not in payment:
+            raise ValueError("착불 문자에 " + token + " 자동입력 항목을 포함하세요.")
+    # Reject typos in payment variables rather than sending unresolved placeholders.
+    remaining = payment
+    for token in SMS_PAYMENT_FIELDS:
+        remaining = remaining.replace(token, "")
+    if "{" in remaining or "}" in remaining:
+        raise ValueError("지원하지 않는 착불 문자 자동입력 항목이 있습니다.")
+    expanded = payment
+    for token, maximum in SMS_PAYMENT_FIELDS.items():
+        expanded = expanded.replace(token, "X" * maximum)
+    if len(expanded.encode("utf-16-le")) // 2 > 4000:
+        raise ValueError("자동입력 후 문자 길이가 4,000자를 초과할 수 있습니다.")
+    return result
+
+
 def parse_grid(sheet_name, rows):
     sample = list(islice(rows, 15))
     if not sample:
@@ -584,6 +631,12 @@ def initialize(db):
             holder TEXT NOT NULL,
             updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
         );
+        CREATE TABLE IF NOT EXISTS ddsm_sms_templates (
+            id INTEGER PRIMARY KEY CHECK(id=1),
+            delivery TEXT NOT NULL,
+            payment TEXT NOT NULL,
+            updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        );
         CREATE TABLE IF NOT EXISTS admin_deliveries (
             id INTEGER PRIMARY KEY,
             delivery_date TEXT NOT NULL,
@@ -687,6 +740,26 @@ def install_admin(app, connect, authenticated_user, throttled, token_digest):
                 updated_at=CURRENT_TIMESTAMP""", (account["bank"],account["account"],account["holder"]))
             db.commit()
         return jsonify(ok=True, account=account)
+
+    @app.route("/ddsm/api/admin/sms-templates", methods=["GET", "PUT"])
+    def admin_sms_templates():
+        denied = protected()
+        if denied:
+            return denied
+        if request.method == "GET":
+            with closing(connect()) as db:
+                return jsonify(ok=True, templates=sms_templates(db), defaults=SMS_DEFAULT_TEMPLATES)
+        try:
+            templates = validate_sms_templates(request.get_json(silent=True))
+        except ValueError as error:
+            return jsonify(ok=False, error=str(error)), 400
+        with closing(connect()) as db:
+            db.execute("""INSERT INTO ddsm_sms_templates(id,delivery,payment)
+                VALUES(1,?,?) ON CONFLICT(id) DO UPDATE SET
+                delivery=excluded.delivery,payment=excluded.payment,
+                updated_at=CURRENT_TIMESTAMP""", (templates["delivery"],templates["payment"]))
+            db.commit()
+        return jsonify(ok=True, templates=templates, defaults=SMS_DEFAULT_TEMPLATES)
 
     @app.get("/ddsm/api/admin/me")
     def admin_me():
