@@ -170,8 +170,12 @@
     event.preventDefault();
     if(!currentCenter||!authToken||paymentSettingsBusy||$('savePaymentSettings').disabled)return;
     const seq=paymentSettingsSeq,token=authToken;
-    const value={bank:$('paymentBank').value.trim(),account:$('paymentAccount').value.trim(),holder:$('paymentHolder').value.trim()};
+    const value={bank:$('paymentBank').value.trim(),account:$('paymentAccount').value,holder:$('paymentHolder').value.trim()};
     if(!Object.values(value).every(Boolean))return;
+    // Account IDs are literal strings, not numbers. Reject invalid input instead of reformatting it.
+    if(!/^[0-9]+(?:-[0-9]+)*$/.test(value.account)||value.account.replace(/-/g,'').length<6||value.account.replace(/-/g,'').length>30){
+      say('paymentSettingsStatus','계좌번호는 숫자와 하이픈으로 정확히 입력하세요.');return;
+    }
     paymentSettingsBusy=true;paymentSettingsEnabled(false);$('closePaymentSettings').disabled=true;
     say('paymentSettingsStatus','센터 공통 계좌 저장 중…');
     try{

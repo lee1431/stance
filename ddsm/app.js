@@ -657,7 +657,7 @@
   function smsCurrentAccount(){
     if(smsPaymentAccount)return smsPaymentAccount;
     if(!smsLegacyPayment)return null;
-    const account={bank:$('smsBank').value.trim(),account:$('smsAccount').value.trim(),holder:$('smsHolder').value.trim()};
+    const account={bank:$('smsBank').value.trim(),account:$('smsAccount').value,holder:$('smsHolder').value.trim()};
     return Object.values(account).every(Boolean)?account:null;
   }
   function updateSmsControls(){

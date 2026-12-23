@@ -552,13 +552,14 @@ class DDSMApiTest(unittest.TestCase):
             driver_a=device("payment-a","a","d")
             driver_a2=device("payment-a","a","e")
             driver_b=device("payment-b","b","f")
-            account={"bank":"테스트은행","account":"123-456789-01","holder":"테스트예금주"}
+            account={"bank":"테스트은행","account":"001-2345-6789-01","holder":"테스트예금주"}
             settings=base+"admin/payment-settings"
             info=base+"driver/payment-info"
             self.assertEqual(client.get(settings,headers=admin_a).get_json()["account"],None)
             self.assertEqual(client.put(settings,headers=driver_a,json=account).status_code,403)
             self.assertEqual(client.put(settings,headers=admin_a,json={**account,"account":"잘못된 계좌"}).status_code,400)
             self.assertEqual(client.put(settings,headers=admin_a,json=account).get_json()["account"],account)
+            self.assertEqual(client.get(settings,headers=admin_a).get_json()["account"],account)
             self.assertIsNone(client.get(settings,headers=admin_b).get_json()["account"])
             body=("운송장번호,수취인,주소,착불운임,수화주 전화번호\n"
                   '1234567890123,테스트고객,테스트주소,"5,500",050-12345-6789\n'

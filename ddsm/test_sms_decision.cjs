@@ -22,7 +22,7 @@ const tick=()=>new Promise(resolve=>setImmediate(resolve));
 function harness(capabilities){
   const elements=new Map(),composed=[];
   let resolveCompose=null,composeResult=null,resolvePayment=null,focused=null;
-  const account={bank:'테스트은행',account:'123-456789-01',holder:'테스트예금주'};
+  const account={bank:'테스트은행',account:'001-2345-6789-01',holder:'테스트예금주'};
   let payment={ok:true,account,cod_amount:5500},paymentStatus=200,lookupData=null;
   function get(id){
     assert(html.includes('id="'+id+'"'),'missing DOM element '+id);
@@ -121,11 +121,14 @@ async function run(){
   assert.equal(pay.get('smsType').value,'delivery','payment is still opt-in');
   assert.equal(pay.get('smsAmount').value,'5500');
   assert.equal(pay.get('smsBank').value,pay.account.bank);
+  assert.equal(pay.get('smsAccount').value,pay.account.account,'preserve leading zeros and hyphens in account field');
   pay.get('smsType').value='payment';pay.get('smsType').fire('change');
   assert.match(pay.get('smsText').value,/5,500원/);
   assert.match(pay.get('smsText').value,/테스트예금주/);
+  assert.ok(pay.get('smsText').value.includes('계좌번호: '+pay.account.account),'keep the exact account in the SMS preview');
   assert.equal(pay.get('smsOpen').disabled,false);
-  pay.click();await tick();assert.match(pay.composed[0][1],/5,500원/);pay.close();
+  pay.click();await tick();assert.match(pay.composed[0][1],/5,500원/);
+  assert.ok(pay.composed[0][1].includes('계좌번호: '+pay.account.account),'keep the exact account in the native SMS composer');pay.close();
   pay.payment({ok:true,account:pay.account,cod_amount:null});
   pay.open('01012345678');await tick();pay.get('smsType').value='payment';pay.get('smsType').fire('change');
   assert.equal(pay.get('smsAmount').value,'');assert.equal(pay.get('smsOpen').disabled,true);
@@ -195,6 +198,22 @@ async function run(){
   assert(!(await completionCase({source:'upload'})).includes('delivery.jpg'));
   const localFailure=await completionCase({copyFails:true});
   assert(localFailure.some(s=>s.includes('gallery failed'))&&localFailure.includes('sms'));
+  // The admin form must submit the literal account string (including a leading zero and every hyphen).
+  const adminSource=fs.readFileSync(__dirname+'/admin/admin.js','utf8');
+  const adminHtml=fs.readFileSync(__dirname+'/admin/index.html','utf8');
+  assert.match(adminHtml,/<input id="paymentAccount"[^>]*type="text"[^>]*inputmode="text"/);
+  const adminStart=adminSource.indexOf('  async function savePaymentSettings('),adminEnd=adminSource.indexOf('  function mapNotice(',adminStart);
+  assert(adminStart>=0&&adminEnd>adminStart);
+  const accountInput='001-2345-6789-01',adminValues={paymentBank:{value:'테스트은행'},paymentAccount:{value:accountInput},paymentHolder:{value:'테스트예금주'},savePaymentSettings:{disabled:false},closePaymentSettings:{disabled:false}};
+  let savedAccount=null;
+  const adminContext=vm.createContext({$:id=>adminValues[id],currentCenter:{name:'테스트센터'},authToken:'token',paymentSettingsBusy:false,paymentSettingsSeq:1,say(){},paymentSettingsEnabled(){},api:async(_path,request)=>{savedAccount=request.body.account;}});
+  vm.runInContext(adminSource.slice(adminStart,adminEnd)+'\n globalThis.save=savePaymentSettings;',adminContext);
+  await adminContext.save({preventDefault(){}});
+  assert.equal(savedAccount,accountInput);
+  adminValues.paymentAccount.value=' '+accountInput;
+  savedAccount=null;
+  await adminContext.save({preventDefault(){}});
+  assert.equal(savedAccount,null,'do not silently normalize an invalid account');
   console.log('PASS: one composer button, skip, valid mobile, optional receipt, no stale attachment, two-photo native handshake, center payment defaults, manual COD, late response and legacy fallback (mock only)');
 }
 run().catch(e=>{console.error(e);process.exitCode=1;});
