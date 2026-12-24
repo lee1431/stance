@@ -130,7 +130,7 @@ class DDSMApiTest(unittest.TestCase):
             self.assertTrue(token.startswith("s_login-a_"))
             headers={"Authorization":"Bearer "+token}
             self.assertEqual(client.get(base+"admin/me",headers=headers).status_code,200)
-            self.assertEqual(client.post(base+"connection/code",headers=headers,json={}).get_json()["center"],"login-a")
+            self.assertEqual(client.post(base+"connection/code",headers=headers,json={"phone":"01012345678"}).get_json()["center"],"login-a")
             self.assertEqual(client.get(base+"admin/me",headers={"Authorization":"Bearer "+token.replace("s_login-a_","s_login-b_",1)}).status_code,401)
             self.assertEqual(client.get(base+"driver/work-day",headers=headers,query_string={"date":"2026-11-26"}).status_code,403)
             self.assertEqual(client.get(base+"connection/centers",headers=headers).status_code,403)
