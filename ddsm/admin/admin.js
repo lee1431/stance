@@ -48,12 +48,11 @@
   }
   async function enterCenter(center){
     await get('admin/me');currentCenter=center;
-    $('centerPanel').hidden=true;$('dashboard').hidden=false;$('changeCenter').hidden=false;
+    $('centerPanel').hidden=true;$('dashboard').hidden=false;$('changeCenter').hidden=false;$('mainNav').hidden=false;
     say('authBadge',center.name);
-    if(photosView){await loadPhotos();return;}
     if(businessesView){await loadBusinesses();return;}
-    if(customersView){await loadRecurring();return;}
-    await loadDay();void loadRecurring();
+    if(settingsView)return;
+    await loadDay();
   }
   async function validateSession(){
     if(authBusy)return;authBusy=true;
@@ -297,9 +296,9 @@
     if(autoLocationWrite)await autoLocationWrite.done.catch(()=>{});
   }
   async function refreshSaved(message){
-    const results=await Promise.allSettled(customersView?[loadRecurring()]:[loadDayWithoutGeocode(),loadRecurring()]);
+    const results=await Promise.allSettled(customersView?[loadRecurring()]:[loadDayWithoutGeocode()]);
     const failed=results.filter(r=>r.status==='rejected'||r.value===false);
-    say('importStatus',message+(failed.length?' · 목록 갱신 실패: '+(failed[0].reason?.message||'정기배송 목록 조회 실패'):' · 목록 및 지도 갱신 완료'));
+    say(customersView?'recurringStatus':'importStatus',message+(failed.length?' · 목록 갱신 실패: '+(failed[0].reason?.message||'목록 조회 실패'):customersView?' · 목록 갱신 완료':' · 목록 및 지도 갱신 완료'));
     return !failed.length;
   }
   async function persistRecurring(row,fields,point=null){
@@ -553,8 +552,28 @@
     for(let i=0;i<ordered.length;i+=4){if(signal.aborted||seq!==adminProofSeq)return;await Promise.all(ordered.slice(i,i+4).map(fetchProof));}
   }
   let liveRows=[],liveDate='',liveDriver='',liveFilter='all',liveBusy=false,liveMap=null,liveMapSdk=null,livePins=[],liveMapSeq=0,liveFitKey='',liveDetailSeq=0;
-  const liveView=new URLSearchParams(location.search).get('view')==='live';
-  const photosView=new URLSearchParams(location.search).get('view')==='photos';
+  // Preserve the existing deep links while grouping them into four primary destinations.
+  const requestedView=new URLSearchParams(location.search).get('view');
+  const adminView=['upload','photos','live','settings','customers','businesses'].includes(requestedView)?requestedView:'home';
+  const homeView=adminView==='home',uploadView=adminView==='upload',photosView=adminView==='photos',liveView=adminView==='live';
+  const settingsView=adminView==='settings',customersView=adminView==='customers',businessesView=adminView==='businesses';
+  const navGroup=photosView||liveView?'delivery':settingsView||customersView||businessesView?'settings':adminView;
+  const DATE_KEY='ddsm:admin:date:v1';
+  function setupAdminPage(){
+    document.body.classList.add(adminView+'-view');
+    for(const section of document.querySelectorAll('[data-admin-page]'))section.hidden=!section.dataset.adminPage.split(' ').includes(adminView);
+    for(const link of document.querySelectorAll('[data-nav]'))if(link.dataset.nav===navGroup)link.setAttribute('aria-current','page');
+    for(const link of document.querySelectorAll('[data-subnav]'))if(link.dataset.subnav===adminView)link.setAttribute('aria-current','page');
+    const titles={home:'센터 관리콘솔',upload:'업로드 & 지도',photos:'배송현황',live:'배송현황',settings:'설정',customers:'설정',businesses:'설정'};
+    document.querySelector('h1').textContent=titles[adminView];
+    $('importForm').hidden=!uploadView;$('importStatus').hidden=!uploadView;
+    if(customersView)say('deliveryDateLabel','적용 날짜');
+    if(liveView)$('liveListDetails').open=true;
+    let date=dateString();
+    try{const saved=sessionStorage.getItem(DATE_KEY);if(/^\d{4}-\d{2}-\d{2}$/.test(saved||''))date=saved;}catch(_){}
+    $('deliveryDate').value=date;
+    if(!$('deliveryDate').value)$('deliveryDate').value=dateString();
+  }
   let gallerySeq=0,galleryRows=[],galleryOffset=0,galleryController=null,galleryUrls=[];
   function clearGallery(){
     ++gallerySeq;if(galleryController)galleryController.abort();galleryController=null;
@@ -613,8 +632,6 @@
     for(let i=0;i<tasks.length;i+=4){if(signal.aborted||seq!==gallerySeq)return;await Promise.all(tasks.slice(i,i+4).map(run=>run()));}
     if(seq===gallerySeq)$('morePhotos').hidden=galleryOffset>=rows.length;
   }
-  const customersView=new URLSearchParams(location.search).get('view')==='customers';
-  const businessesView=new URLSearchParams(location.search).get('view')==='businesses';
   let businessSeq=0,businessOffset=0,businessTimer;
   async function loadBusinesses(append=false){
     const seq=++businessSeq;
@@ -712,25 +729,49 @@
     if(!shown.length){const tr=liveElement('tr','');const td=liveElement('td','','표시할 배송지가 없습니다.');td.colSpan=9;tr.append(td);fragment.append(tr);}
     root.replaceChildren(fragment);if(liveView)void drawLiveMap();
   }
+  function renderHomeOverview(ready){
+    const total=liveRows.length,done=liveRows.filter(r=>r.status==='done').length,rate=total?Math.round(done*100/total):0;
+    say('homeTotal',ready?String(total):'—');say('homeDone',ready?String(done):'—');say('homePending',ready?String(total-done):'—');
+    say('homeRate',ready?rate+'%':'—');$('homeProgress').value=ready?rate:0;
+    const root=$('homeDrivers');root.replaceChildren();
+    if(!ready){say('homeDriverCount','');return;}
+    const groups=new Map();
+    for(const row of liveRows){
+      const key=String(row.user_id);
+      if(!groups.has(key))groups.set(key,{name:row.driver||('기사 '+key),total:0,done:0});
+      const group=groups.get(key);group.total++;if(row.status==='done')group.done++;
+    }
+    say('homeDriverCount',groups.size+'명');
+    if(!groups.size){root.append(liveElement('p','home-empty','등록된 배송 내역이 없습니다.'));return;}
+    for(const group of groups.values()){
+      const card=liveElement('div','home-driver-card'),head=liveElement('div','home-driver-row');
+      head.append(liveElement('strong','',group.name),liveElement('span','',group.done+' / '+group.total+'건'));
+      const progress=document.createElement('progress');progress.max=group.total;progress.value=group.done;progress.setAttribute('aria-label',group.name+' 배송 완료 건수');
+      card.append(head,progress);root.append(card);
+    }
+  }
   async function loadDeliveryStatus(){
     const dayKey=$('deliveryDate').value,seq=++deliveryStatusSeq,token=authToken;
     if(!token)return;
-    if(liveDate!==dayKey){liveRows=[];liveDate=dayKey;liveDriver='';liveFitKey='';renderLive();}
+    if(liveDate!==dayKey){liveRows=[];liveDate=dayKey;liveDriver='';liveFitKey='';if(liveView)renderLive();if(homeView){renderHomeOverview(false);say('homeStatus','배송현황 조회 중…');}}
     liveBusy=true;
     try{
       const result=await get('admin/delivery-status?date='+encodeURIComponent(dayKey));
       if(seq!==deliveryStatusSeq||token!==authToken||dayKey!==$('deliveryDate').value)return;
       liveRows=result.rows||[];const done=liveRows.filter(r=>r.status==='done').length;
       say('deliveryStatusInfo','등록 '+liveRows.length+'건 · 완료 '+done+'건 · 미완료 '+(liveRows.length-done)+'건 · '+new Date().toLocaleTimeString('ko-KR')+' 갱신');
-      renderLive();
-      if(!liveView&&map)drawMap();
-    }catch(e){if(seq===deliveryStatusSeq){if(e.status===401||e.status===403){liveRows=[];renderLive();++liveDetailSeq;$('liveDetailDialog').close();$('adminProofDialog').close();}say('deliveryStatusInfo','배송현황 조회 실패: '+e.message);}}
+      if(liveView)renderLive();
+      if(homeView){renderHomeOverview(true);say('homeStatus',dayKey+' · '+new Date().toLocaleTimeString('ko-KR')+' 갱신');}
+      if(uploadView&&map)drawMap();
+    }catch(e){if(seq===deliveryStatusSeq){if(e.status===401||e.status===403){liveRows=[];if(liveView)renderLive();++liveDetailSeq;$('liveDetailDialog').close();$('adminProofDialog').close();}say('deliveryStatusInfo','배송현황 조회 실패: '+e.message);if(homeView){renderHomeOverview(false);say('homeStatus','배송현황 조회 실패: '+e.message);}}}
     finally{if(seq===deliveryStatusSeq)liveBusy=false;}
   }
   async function loadDay() {
     if(photosView){await loadPhotos();return;}
+    if(customersView){await loadRecurring();return;}
+    if(homeView||liveView){await loadDeliveryStatus();return;}
+    if(!uploadView)return;
     void loadDeliveryStatus();
-    if(liveView)return;
     const date=$('deliveryDate').value;
     const token=++updateSeq;
     say('importStatus','당일 원본 데이터 조회 중…');
@@ -1079,9 +1120,9 @@
     let collapsed=false;
     try{collapsed=sessionStorage.getItem('ddsm:admin:recurring-collapsed:v1')==='1';}catch(_){}
     setRecurringCollapsed(customersView?false:collapsed);
+    setupAdminPage();
     $('customerCreateForm').addEventListener('submit',createCustomer);
     $('toggleRecurring').addEventListener('click',()=>setRecurringCollapsed(!$('recurringContent').hidden));
-    $('deliveryDate').value=dateString();
     $('centerLoginForm').addEventListener('submit',openCenter);
     $('retryCenter').addEventListener('click',validateSession);
     $('changeCenter').addEventListener('click',leaveCenter);
@@ -1102,35 +1143,23 @@
     $('copyDriverCode').addEventListener('click',copyDriverCode);
     $('closeDriverCode').addEventListener('click',()=>$('driverCodeDialog').close());
     $('driverCodeDialog').addEventListener('close',clearDriverCode);
-    $('deliveryDate').addEventListener('change',loadDay);
+    $('deliveryDate').addEventListener('change',()=>{try{sessionStorage.setItem(DATE_KEY,$('deliveryDate').value);}catch(_){}void loadDay();});
     $('refreshBtn').addEventListener('click',loadDay);
     $('refreshDeliveryStatus').addEventListener('click',loadDeliveryStatus);
     $('liveStatusFilter').addEventListener('change',e=>{liveFilter=e.target.value;renderLive();});
     $('liveDetailClose').addEventListener('click',()=>$('liveDetailDialog').close());
     $('liveDetailDialog').addEventListener('close',()=>{++liveDetailSeq;$('liveDetailFields').replaceChildren();$('liveDetailPhoto').onclick=null;$('liveDetailReceipt').onclick=null;});
-    if(photosView){
-      document.body.classList.add('photos-view');document.querySelector('h1').textContent='배송 완료 사진';
-      $('photoPanel').hidden=false;
-    }
     $('photoDriver').addEventListener('change',()=>{if($('photoDriver').disabled)return;clearGallery();void appendPhotos();});
     $('morePhotos').addEventListener('click',()=>void appendPhotos());
     $('photoSize').addEventListener('input',()=>{$('photoGrid').style.setProperty('--photo-size',$('photoSize').value+'px');});
     $('proofZoomOut').addEventListener('click',()=>setProofZoom(proofZoom-25));
     $('proofZoomIn').addEventListener('click',()=>setProofZoom(proofZoom+25));
     $('proofZoomReset').addEventListener('click',()=>setProofZoom(100));
-    if(businessesView){
-      document.body.classList.add('businesses-view');document.querySelector('h1').textContent='업체 마스터';
-      $('businessPanel').hidden=false;
-    }
     $('refreshBusinesses').addEventListener('click',()=>loadBusinesses());
     $('businessSearch').addEventListener('input',()=>{clearTimeout(businessTimer);++businessSeq;$('moreBusinesses').hidden=true;businessTimer=setTimeout(()=>loadBusinesses(),250);});
     $('moreBusinesses').addEventListener('click',()=>loadBusinesses(true));
     $('businessDialogClose').addEventListener('click',()=>$('businessDialog').close());
-    if(customersView){document.body.classList.add('customers-view');document.querySelector('h1').textContent='고객정보';}
-    if(liveView){
-      document.body.classList.add('live-view');document.querySelector('h1').textContent='기사별 배송현황 LIVE';
-    }
-    const refreshLiveStatus=()=>{if(!photosView&&!customersView&&!businessesView&&authToken&&!document.hidden&&!liveBusy&&!$('dashboard').hidden)void loadDeliveryStatus();};
+    const refreshLiveStatus=()=>{if((homeView||liveView||uploadView)&&authToken&&!document.hidden&&!liveBusy&&!$('dashboard').hidden)void loadDeliveryStatus();};
     setInterval(refreshLiveStatus,60000);
     document.addEventListener('visibilitychange',refreshLiveStatus);
     $('adminProofClose').addEventListener('click',()=>$('adminProofDialog').close());
