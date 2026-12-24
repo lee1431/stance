@@ -35,6 +35,8 @@ w.fetch=async(url,opts)=>{
  }
  assert.equal(opts.headers.Authorization,'Bearer '+token);
  if(endpoint==='admin/me')return result(true,200,{ok:true,admin:true});
+ if(endpoint.startsWith('admin/delivery-status?'))return result(true,200,{ok:true,rows:[]});
+ if(endpoint==='connection/code'){assert.equal(JSON.parse(opts.body).phone,'01012345678');return result(true,200,{ok:true,center:'a',code:'12345678',expires_at:Date.now()/1000+600});}
  if(endpoint.startsWith('admin/deliveries?'))return result(true,200,{ok:true,total:deliveries.length,located:deliveries.filter(x=>x.located).length,unlocated:deliveries.filter(x=>!x.located).length,rows:deliveries.map(x=>({...x})),columns:[]});
  if(endpoint.startsWith('admin/deliveries/')&&endpoint.endsWith('/location')){
    const id=Number(endpoint.split('/')[2]),row=deliveries.find(x=>x.id===id),body=JSON.parse(opts.body);
@@ -44,8 +46,8 @@ w.fetch=async(url,opts)=>{
    if(body.lat!==undefined){coordinateWrites++;row.lat=body.lat;row.lng=body.lng;row.located=true;}
    return result(true,200,{ok:true,destination_id:id});
  }
- if(endpoint.startsWith('admin/recurring-recipients?'))return result(true,200,{ok:true,recipients:[{...recurring}]});
- if(endpoint==='admin/recurring-recipients/1/update'){updates++;recurring={...recurring,...JSON.parse(opts.body)};return result(true,200,{ok:true});}
+ if(endpoint.startsWith('admin/customers?'))return result(true,200,{ok:true,recipients:[{...recurring}]});
+ if(endpoint==='admin/customers/1/update'){updates++;recurring={...recurring,...JSON.parse(opts.body)};return result(true,200,{ok:true});}
  throw Error('Unexpected endpoint '+endpoint);
 };
 (async()=>{
@@ -74,6 +76,13 @@ w.fetch=async(url,opts)=>{
  assert.equal(JSON.parse(w.sessionStorage.getItem('ddsm:admin:session:v2')).token,token);
  assert.equal(w.localStorage.getItem('ddsm:center:admin:v1'),null);
  assert.ok(requests.some(x=>x.endpoint==='admin/me'));
+ $('showDriverCode').click();
+ assert.equal($('driverCodeValue').textContent,'--------');
+ $('driverCodePhone').value='010-1234-5678';
+ $('driverCodePhone').dispatchEvent(new w.Event('input'));
+ $('renewDriverCode').click();await tick();
+ assert.equal($('driverCodeValue').textContent,'1234 5678');
+ $('closeDriverCode').click();
  const fields=$('recurringBody').querySelectorAll('input');
  assert.equal(fields.length,3);
  fields[0].value='고객A 변경';fields[0].dispatchEvent(new w.Event('input'));
