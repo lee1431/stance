@@ -105,7 +105,7 @@
     try{if(authToken.startsWith('s_'))await post('connection/admin-logout',{});}
     catch(e){if(e.status!==401&&e.status!==403){say('authBadge','로그아웃 실패 · 다시 시도');$('changeCenter').disabled=false;authBusy=false;return;}}
     forgetSession();forgetLegacyKey();authToken='';
-    clearGallery();clearAdminProof();location.reload();
+    $('photoSearch').value='';clearGallery();clearAdminProof();location.reload();
   }
   let activeCode='',codeExpiry=0,codeTimer=null,codeRequest=0;
   function clearDriverCode(){
@@ -574,13 +574,26 @@
     $('deliveryDate').value=date;
     if(!$('deliveryDate').value)$('deliveryDate').value=dateString();
   }
-  let gallerySeq=0,galleryRows=[],galleryOffset=0,galleryController=null,galleryUrls=[];
+  let gallerySeq=0,galleryRows=[],galleryOffset=0,galleryController=null,galleryUrls=[],gallerySearchTimer=null;
   function clearGallery(){
+    clearTimeout(gallerySearchTimer);gallerySearchTimer=null;
     ++gallerySeq;if(galleryController)galleryController.abort();galleryController=null;
     for(const url of galleryUrls)URL.revokeObjectURL(url);galleryUrls=[];
     $('photoGrid').replaceChildren();$('morePhotos').hidden=true;galleryOffset=0;
   }
-  function selectedPhotos(){return galleryRows.filter(row=>!$('photoDriver').value||String(row.user_id)===$('photoDriver').value);}
+  function selectedPhotos(){
+    const normalize=value=>proofAddress(value).toLowerCase().replace(/\s+/g,'');
+    const driver=$('photoDriver').value,query=normalize($('photoSearch').value);
+    return galleryRows.filter(row=>{
+      if(driver&&String(row.user_id)!==driver)return false;
+      return !query||[row.address,row.recipient].some(value=>normalize(value).includes(query));
+    });
+  }
+  function onPhotoSearch(event){
+    if(event.isComposing||$('photoDriver').disabled)return;
+    clearGallery();say('photoStatus','사진 검색 중…');
+    gallerySearchTimer=setTimeout(()=>void appendPhotos(),180);
+  }
   async function loadPhotos(){
     clearGallery();$('adminProofDialog').close();clearAdminProof();galleryRows=[];
     const dayKey=$('deliveryDate').value,seq=gallerySeq,token=authToken;
@@ -606,7 +619,8 @@
     const signal=galleryController.signal;
     const page=rows.slice(galleryOffset,galleryOffset+18);galleryOffset+=page.length;
     $('morePhotos').hidden=true;
-    say('photoStatus',dayKey+' · 사진 기록 '+rows.length+'건'+(rows.length?' · '+galleryOffset+'건 표시':' (사진 없음)'));
+    const searching=!!proofAddress($('photoSearch').value);
+    say('photoStatus',dayKey+' · '+(searching?'검색 결과 ':'사진 기록 ')+rows.length+'건'+(rows.length?' · '+galleryOffset+'건 표시':searching?' (일치하는 사진 없음)':' (사진 없음)'));
     const tasks=page.map(row=>{
       const button=liveElement('button','photo-card');button.type='button';
       const thumb=liveElement('div','photo-thumb','사진 불러오는 중…');
@@ -1149,6 +1163,8 @@
     $('liveStatusFilter').addEventListener('change',e=>{liveFilter=e.target.value;renderLive();});
     $('liveDetailClose').addEventListener('click',()=>$('liveDetailDialog').close());
     $('liveDetailDialog').addEventListener('close',()=>{++liveDetailSeq;$('liveDetailFields').replaceChildren();$('liveDetailPhoto').onclick=null;$('liveDetailReceipt').onclick=null;});
+    $('photoSearch').addEventListener('input',onPhotoSearch);
+    $('photoSearch').addEventListener('compositionend',onPhotoSearch);
     $('photoDriver').addEventListener('change',()=>{if($('photoDriver').disabled)return;clearGallery();void appendPhotos();});
     $('morePhotos').addEventListener('click',()=>void appendPhotos());
     $('photoSize').addEventListener('input',()=>{$('photoGrid').style.setProperty('--photo-size',$('photoSize').value+'px');});

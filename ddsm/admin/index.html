@@ -6,10 +6,10 @@
 <meta name="theme-color" content="#F8F7F4">
 <title>DDSM | 센터 관리콘솔</title>
 <link rel="icon" href="../favicon.svg?v=vehicle-20261118" type="image/svg+xml">
-<link rel="stylesheet" href="admin.css?v=19-photo-address">
+<link rel="stylesheet" href="admin.css?v=20-photo-search">
 <script src="../naver-map.js?v=3-shared-sdk" defer></script>
 <script src="../address-utils.js?v=3-attached-units" defer></script>
-<script src="admin.js?v=33-photo-address" defer></script>
+<script src="admin.js?v=34-photo-search" defer></script>
 </head>
 <body>
 <div class="shell">
@@ -80,7 +80,7 @@
   </section>
   <section class="data-panel" id="photoPanel" data-admin-page="photos" hidden>
    <div class="section-head"><div><h2>배송 완료 사진</h2><p id="photoStatus" role="status">조회 날짜를 선택하세요.</p></div>
-    <div class="photo-controls"><label for="photoDriver">기사</label><select id="photoDriver"><option value="">전체 기사</option></select>
+    <div class="photo-controls"><input id="photoSearch" type="search" aria-label="주소 또는 수취인 이름 검색" placeholder="주소 또는 수취인 이름 검색" autocomplete="off"><label for="photoDriver">기사</label><select id="photoDriver"><option value="">전체 기사</option></select>
      <label for="photoSize">사진 크기</label><input id="photoSize" aria-label="사진 크기" type="range" min="120" max="360" step="30" value="210"></div>
    </div>
    <div id="photoGrid" class="photo-grid"></div>
