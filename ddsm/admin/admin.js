@@ -611,7 +611,7 @@
       const button=liveElement('button','photo-card');button.type='button';
       const thumb=liveElement('div','photo-thumb','사진 불러오는 중…');
       const caption=liveElement('span','photo-caption');
-      caption.append(liveElement('strong','',row.recipient||row.waybill||'배송 사진'),liveElement('small','',row.driver+' · '+row.round+'회차 · '+(row.waybill||'')),liveElement('small','',row.completed_at||''));
+      caption.append(liveElement('strong','',row.recipient||row.waybill||'배송 사진'),liveElement('small','photo-address',proofAddress(row.address)||'주소 미확인'),liveElement('small','',row.driver+' · '+row.round+'회차 · '+(row.waybill||'')),liveElement('small','',row.completed_at||''));
       if(row.has_receipt)caption.append(liveElement('small','receipt-indicator','영수증 있음'));
       const kind=row.has_photo?'delivery':'receipt';
       button.append(thumb,caption);button.addEventListener('click',()=>void viewAdminProof(row,dayKey,kind));

@@ -207,11 +207,13 @@ async function switchPage(view,group){
    assert.equal(by('uploadMapPanel').hidden,true);assert.equal(by('importForm').hidden,true);
    assert.equal(by('photoGrid').querySelectorAll('.photo-card img').length,5);
    assert.equal(by('photoGrid').querySelectorAll('.receipt-indicator').length,3);
+   assert.deepEqual(Array.from(by('photoGrid').querySelectorAll('.photo-address'), el=>el.textContent),['테스트로 1','테스트로 1','테스트로 1','테스트로 2','주소 미확인']);
    assert.equal(by('photoDriver').options.length,3);
    by('photoSize').value='300';by('photoSize').dispatchEvent(new g.Event('input'));
    assert.equal(by('photoGrid').style.getPropertyValue('--photo-size'),'300px');
    by('photoDriver').value='1';by('photoDriver').dispatchEvent(new g.Event('change'));await tick();
    assert.equal(by('photoGrid').querySelectorAll('.photo-card').length,1);
+   assert.equal(by('photoGrid').querySelector('.photo-address').textContent,'테스트로 1');
    const beforeOpen=seen.length;
    by('photoGrid').querySelector('button').click();await tick();await tick();
    assert.equal(by('adminProofImage').hidden,false);
