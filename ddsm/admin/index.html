@@ -6,17 +6,17 @@
 <meta name="theme-color" content="#F8F7F4">
 <title>DDSM | 센터 관리콘솔</title>
 <link rel="icon" href="../favicon.svg?v=vehicle-20261118" type="image/svg+xml">
-<link rel="stylesheet" href="admin.css?v=15-sms-templates">
+<link rel="stylesheet" href="admin.css?v=16-gallery">
 <script src="../naver-map.js?v=3-shared-sdk" defer></script>
 <script src="../address-utils.js?v=3-attached-units" defer></script>
-<script src="admin.js?v=29-sms-templates" defer></script>
+<script src="admin.js?v=30-gallery-phone" defer></script>
 </head>
 <body>
 <div class="shell">
  <header class="topbar">
   <div class="branding"><a href="../" class="home-link" aria-label="DDSM 홈으로">D</a>
    <div><span class="eyebrow">DDSM CENTER</span><h1>센터 관리콘솔</h1></div></div>
-  <div class="top-actions"><a class="live-link" href="?view=live">기사별 배송현황 LIVE</a><a class="customers-link" href="?view=customers">고객정보</a><a class="business-link" href="?view=businesses">업체 마스터</a><a class="console-link" href="./">센터 관리콘솔</a><span id="authBadge">센터 선택</span><button id="changeCenter" type="button" hidden>센터 변경 · 로그아웃</button></div>
+  <div class="top-actions"><a class="live-link" href="?view=live">기사별 배송현황 LIVE</a><a class="photos-link" href="?view=photos">배송 완료 사진</a><a class="customers-link" href="?view=customers">고객정보</a><a class="business-link" href="?view=businesses">업체 마스터</a><a class="console-link" href="./">센터 관리콘솔</a><span id="authBadge">센터 선택</span><button id="changeCenter" type="button" hidden>센터 변경 · 로그아웃</button></div>
  </header>
  <section id="centerPanel" class="auth-panel">
   <h2>센터 선택</h2>
@@ -30,7 +30,7 @@
   </form>
  </section>
  <main id="dashboard" hidden>
-  <section class="toolbar"><button id="showDriverCode" class="primary" type="button">기사 연결 코드</button><button id="showPaymentSettings" type="button">입금계좌 설정</button><button id="showSmsTemplates" type="button">문자 문구 설정</button><p id="driverCodeStatus" role="status">기사에게 숫자 8자리 코드를 전달하세요.</p></section>
+  <section class="toolbar"><button id="showDriverCode" class="primary" type="button">기사 연결 코드</button><button id="showPaymentSettings" type="button">입금계좌 설정</button><button id="showSmsTemplates" type="button">문자 문구 설정</button><p id="driverCodeStatus" role="status">기사 번호별 전용 연결 코드를 발급하세요.</p></section>
   <section class="toolbar">
    <div class="date-box"><label for="deliveryDate">조회 날짜</label><input id="deliveryDate" type="date"><button id="refreshBtn" type="button">새로고침</button></div>
    <form id="importForm" class="import-box">
@@ -40,6 +40,14 @@
     <button type="submit" class="primary" id="importBtn">당일 원본 업로드</button>
    </form>
    <p id="importStatus" role="status">기본 목록은 고객정보 4항목으로 유지하며, 새 업로드의 원본 전체 열은 관리자 배송 상세에서 조회할 수 있습니다.</p>
+  </section>
+  <section class="data-panel" id="photoPanel" hidden>
+   <div class="section-head"><div><h2>배송 완료 사진</h2><p id="photoStatus" role="status">조회 날짜를 선택하세요.</p></div>
+    <div class="photo-controls"><label for="photoDriver">기사</label><select id="photoDriver"><option value="">전체 기사</option></select>
+     <label for="photoSize">사진 크기</label><input id="photoSize" aria-label="사진 크기" type="range" min="120" max="360" step="30" value="210"></div>
+   </div>
+   <div id="photoGrid" class="photo-grid"></div>
+   <button id="morePhotos" type="button" hidden>사진 더 보기</button>
   </section>
   <section class="stat-grid" aria-label="배송 통계">
    <div><strong id="totalCount">0</strong><span>당일 전체</span></div>
@@ -130,10 +138,11 @@
   </section>
   <dialog id="driverCodeDialog" class="address-dialog driver-code-dialog" aria-labelledby="driverCodeTitle">
     <h2 id="driverCodeTitle">기사 연결 코드</h2><p id="driverCodeCenter"></p>
+    <label for="driverCodePhone">기사 휴대전화 번호</label><input id="driverCodePhone" type="tel" inputmode="tel" maxlength="13" placeholder="010-1234-5678" autocomplete="off">
     <output id="driverCodeValue" class="driver-code-value">--------</output>
     <p id="driverCodeExpiry" role="status">코드 발급 중…</p>
-    <div class="driver-code-actions"><button id="copyDriverCode" type="button" disabled>코드 복사</button><button id="renewDriverCode" type="button">새 코드</button><button id="closeDriverCode" class="primary" type="button">닫기</button></div>
-    <p>센터 기사에게만 전달하세요. 코드는 10분 동안 유효합니다.</p>
+    <div class="driver-code-actions"><button id="copyDriverCode" type="button" disabled>코드 복사</button><button id="renewDriverCode" type="button">코드 발급 / 갱신</button><button id="closeDriverCode" class="primary" type="button">닫기</button></div>
+    <p>입력한 번호의 기사에게만 전달하세요. 코드는 10분 동안 유효합니다.</p>
   </dialog>
   <dialog id="paymentSettingsDialog" class="address-dialog" aria-labelledby="paymentSettingsTitle">
     <h2 id="paymentSettingsTitle">센터 공통 입금계좌</h2>
@@ -173,7 +182,8 @@
   </dialog>
   <dialog id="adminProofDialog" class="address-dialog" aria-labelledby="adminProofTitle">
    <h2 id="adminProofTitle">배송 사진</h2><p id="adminProofInfo" role="status"></p>
-   <img id="adminProofImage" alt="배송완료 사진" hidden style="max-width:100%;max-height:65vh;object-fit:contain">
+   <div class="proof-zoom"><button id="proofZoomOut" type="button" aria-label="사진 축소">−</button><output id="proofZoomLevel">100%</output><button id="proofZoomIn" type="button" aria-label="사진 확대">+</button><button id="proofZoomReset" type="button">원래 크기</button></div>
+   <div id="proofViewport" class="proof-viewport"><img id="adminProofImage" alt="배송완료 사진" hidden></div>
    <div class="address-dialog-actions"><button id="adminProofClose" type="button">닫기</button><button id="adminProofDownload" type="button" disabled>다운로드</button></div>
   </dialog>
   <dialog id="addressDialog" class="address-dialog" aria-labelledby="addressDialogTitle">

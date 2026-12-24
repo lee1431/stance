@@ -518,6 +518,7 @@ def install_driver(app, connect, authenticated_user):
                 ).fetchone()
             return jsonify(
                 ok=True, date=target, revision=row["revision"] if row else 0,
+                driver_phone=user.get("phone") if user.get("phone", "").isdigit() else None,
                 day=json.loads(row["day_json"]) if row else empty_day(),
                 updated_at=row["updated_at"] if row else None,
             )

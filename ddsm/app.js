@@ -4,14 +4,14 @@
 
   const DRIVER_API_BASE = 'https://mrdindoin.ddns.net/ddsm/api/driver/';
   const TOKEN_KEY = 'ddsm:center:driver:v1';
-  let driverToken = '';
+  let driverToken = '', driverPhone = undefined;
   let connecting = null, syncFault=false, manualSyncBusy=false, mapRefreshBusy=false;
   const PAGE_KEY='ddsm:session:page:v1';
   let syncedDate = '', serverRevision = 0, syncBusy = false, syncPending = false, syncBlocked = false, syncEpoch = 0;
   const WORK_API = DRIVER_API_BASE + 'work-day';
   function invalidateDriverAuth(notify = false) {
     resetLedgerSession();
-    driverToken = '';syncFault=false;
+    driverToken = '';driverPhone=undefined;syncFault=false;
     ++syncEpoch; syncedDate = ''; syncPending = false; syncBlocked = false;
     data = freshData(); closeMapPopup();
     if(view!=='home')showView('home');else render();
@@ -63,6 +63,7 @@
       if (epoch!==syncEpoch || token!==driverToken || date!==dayKey) return false;
       const local=data.days[dayKey];
       serverRevision=remote.revision;syncFault=false;
+      if(Object.prototype.hasOwnProperty.call(remote,'driver_phone'))driverPhone=remote.driver_phone;
       // Only migrate a legacy day when the central day has never been written.
       if (dayKey===today() && !remote.revision && local?.rounds?.some(r=>r.stops?.length)) {
         archiveLocal(dayKey);
@@ -1870,7 +1871,7 @@
     $('syncLabel').textContent=state;$('dailyPhoneLabel').textContent=state;
     $('settingsDateLabel').textContent=dateText(date);
     $('centerLabel').textContent=driverToken?centerDisplay()+' · 연결됨':'로그인 필요';
-    $('centerDetails').textContent=driverToken?centerDisplay()+'에 연결되어 있습니다.':'센터 코드를 입력하여 로그인하세요.';
+    $('centerDetails').textContent=driverToken?centerDisplay()+'에 연결되어 있습니다.'+(driverPhone?' · '+driverPhone:driverPhone===null?' · 기존 기기 연결: 전화번호로 다시 로그인하세요.':''):'기사 휴대전화 번호와 센터 코드를 입력하세요.';
     $('logoutDriver').classList.toggle('hidden',!driverToken);
     $('centerCodeForm').classList.toggle('hidden',Boolean(driverToken));
     $('recoveryTools').classList.toggle('hidden',!syncBlocked);
@@ -1986,21 +1987,22 @@
   async function loginWithCode(event){
     event.preventDefault();
     if(driverToken||codeLoginBusy)return;
-    const input=$('centerCode'),status=$('centerCodeStatus'),code=input.value;
+    const input=$('centerCode'),phoneInput=$('driverPhone'),status=$('centerCodeStatus'),code=input.value,phone=phoneInput.value.replace(/[\s-]/g,'');
+    if(!/^01[016789][0-9]{7,8}$/.test(phone)){status.textContent='기사 휴대전화 번호를 입력하세요.';return;}
     if(!/^[0-9]{8}$/.test(code)){status.textContent='숫자 8자리 센터 코드를 입력하세요.';return;}
-    codeLoginBusy=true;input.disabled=true;$('loginSubmit').disabled=true;$('closeCenterSettings').disabled=true;
+    codeLoginBusy=true;input.disabled=true;phoneInput.disabled=true;$('loginSubmit').disabled=true;$('closeCenterSettings').disabled=true;
     status.textContent='센터 연결 중…';
     try{
-      await window.DDSM_CenterLink.connectCode(code);
+      await window.DDSM_CenterLink.connectCode(code,phone);
       const synced=await restoreConnection();
       if(!driverToken)throw Error('인증 후 로그인 정보를 확인하지 못했습니다.');
-      input.value='';status.textContent='센터 연결 완료';
+      input.value='';phoneInput.value='';status.textContent='센터 연결 완료';
       if($('centerSettingsDialog').open)$('centerSettingsDialog').close();
       $('scanResult').textContent=synced?'센터 연결 완료 · 운송장을 스캔하세요.':'센터 연결 완료 · 서버 동기화가 필요합니다.';
       toast(synced?'센터 로그인 완료':'센터 연결 완료 · 동기화 필요');
       if(synced)resumeScan();
     }catch(e){status.textContent=e.message||'센터 로그인 실패';}
-    finally{codeLoginBusy=false;input.disabled=false;$('loginSubmit').disabled=false;$('closeCenterSettings').disabled=false;}
+    finally{codeLoginBusy=false;input.disabled=false;phoneInput.disabled=false;$('loginSubmit').disabled=false;$('closeCenterSettings').disabled=false;}
   }
 
 

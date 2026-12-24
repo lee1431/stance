@@ -810,7 +810,7 @@ def install_admin(app, connect, authenticated_user, throttled, token_digest):
                 for position, stop in enumerate(round_data.get("stops", []), 1):
                     done = stop.get("status") == "done"
                     stamp = proofs.get((row["user_id"],stop["id"])) if done else None
-                    output.append(dict(user_id=row["user_id"],driver=row["phone"],round=round_data["no"],
+                    output.append(dict(user_id=row["user_id"],driver=("기존 기사 "+str(row["user_id"]) if row["phone"].startswith("device:") else row["phone"]),round=round_data["no"],
                         stop_id=stop["id"],waybill=stop["waybill"],recipient=stop.get("recipient",""),
                         position=position,address=stop.get("address",""),phone=stop.get("phone",""),memo=stop.get("memo",""),
                         lat=stop.get("lat"),lng=stop.get("lng"),scanned_items=stop.get("scannedItems",[]),

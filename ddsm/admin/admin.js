@@ -50,6 +50,7 @@
     await get('admin/me');currentCenter=center;
     $('centerPanel').hidden=true;$('dashboard').hidden=false;$('changeCenter').hidden=false;
     say('authBadge',center.name);
+    if(photosView){await loadPhotos();return;}
     if(businessesView){await loadBusinesses();return;}
     if(customersView){await loadRecurring();return;}
     await loadDay();void loadRecurring();
@@ -105,7 +106,7 @@
     try{if(authToken.startsWith('s_'))await post('connection/admin-logout',{});}
     catch(e){if(e.status!==401&&e.status!==403){say('authBadge','로그아웃 실패 · 다시 시도');$('changeCenter').disabled=false;authBusy=false;return;}}
     forgetSession();forgetLegacyKey();authToken='';
-    location.reload();
+    clearGallery();clearAdminProof();location.reload();
   }
   let activeCode='',codeExpiry=0,codeTimer=null,codeRequest=0;
   function clearDriverCode(){
@@ -119,10 +120,12 @@
   }
   async function issueDriverCode(renew=false){
     if(!currentCenter)return;
+    const phone=$('driverCodePhone').value.replace(/[\s-]/g,'');
+    if(!/^01[016789][0-9]{7,8}$/.test(phone)){say('driverCodeExpiry','기사 휴대전화 번호를 확인하세요.');return;}
     clearDriverCode();const requestId=codeRequest,center=currentCenter.id;
     $('renewDriverCode').disabled=true;say('driverCodeExpiry','코드 발급 중…');
     try{
-      const result=await post('connection/code',{renew});
+      const result=await post('connection/code',{renew,phone});
       if(requestId!==codeRequest||!$('driverCodeDialog').open||currentCenter?.id!==center)return;
       if(!/^[0-9]{8}$/.test(result.code||'')||!Number.isFinite(result.expires_at)||result.center!==center)throw Error('코드 발급 응답 오류');
       activeCode=result.code;codeExpiry=result.expires_at;
@@ -134,7 +137,8 @@
   }
   function showDriverCode(){
     if(!currentCenter)return;
-    say('driverCodeCenter',currentCenter.name);$('driverCodeDialog').showModal();void issueDriverCode();
+    $('driverCodePhone').value='';clearDriverCode();$('renewDriverCode').disabled=false;say('driverCodeExpiry','기사 번호를 입력하고 코드를 발급하세요.');
+    say('driverCodeCenter',currentCenter.name);$('driverCodeDialog').showModal();
   }
   async function copyDriverCode(){
     if(!activeCode||Date.now()/1000>=codeExpiry){updateCodeExpiry();return;}
@@ -479,9 +483,11 @@
     say('missingCount',String(rows.filter(x=>!x.located).length));
     if(!fitOnce&&markers.length){fitOnce=true;requestAnimationFrame(fit);}
   }
-  let deliveryStatusSeq=0,adminProofSeq=0,adminProofUrl='',adminProofFile='';
+  let deliveryStatusSeq=0,adminProofSeq=0,adminProofUrl='',adminProofFile='',proofZoom=100;
+  function setProofZoom(value){proofZoom=Math.max(50,Math.min(300,value));$('adminProofImage').style.width=proofZoom+'%';$('proofZoomLevel').textContent=proofZoom+'%';}
   function clearAdminProof(){
     ++adminProofSeq;if(adminProofUrl)URL.revokeObjectURL(adminProofUrl);adminProofUrl='';
+    setProofZoom(100);$('proofViewport').scrollTop=0;$('proofViewport').scrollLeft=0;
     $('adminProofImage').hidden=true;$('adminProofImage').removeAttribute('src');$('adminProofDownload').disabled=true;
   }
   async function viewAdminProof(row,dayKey,kind='delivery'){
@@ -501,6 +507,63 @@
   }
   let liveRows=[],liveDate='',liveDriver='',liveFilter='all',liveBusy=false,liveMap=null,liveMapSdk=null,livePins=[],liveMapSeq=0,liveFitKey='',liveDetailSeq=0;
   const liveView=new URLSearchParams(location.search).get('view')==='live';
+  const photosView=new URLSearchParams(location.search).get('view')==='photos';
+  let gallerySeq=0,galleryRows=[],galleryOffset=0,galleryController=null,galleryUrls=[];
+  function clearGallery(){
+    ++gallerySeq;if(galleryController)galleryController.abort();galleryController=null;
+    for(const url of galleryUrls)URL.revokeObjectURL(url);galleryUrls=[];
+    $('photoGrid').replaceChildren();$('morePhotos').hidden=true;galleryOffset=0;
+  }
+  function selectedPhotos(){return galleryRows.filter(row=>!$('photoDriver').value||String(row.user_id)===$('photoDriver').value);}
+  async function loadPhotos(){
+    clearGallery();$('adminProofDialog').close();clearAdminProof();galleryRows=[];
+    const dayKey=$('deliveryDate').value,seq=gallerySeq,token=authToken;
+    if(!token||!dayKey){$('photoDriver').disabled=false;say('photoStatus','조회 날짜를 선택하세요.');return;}
+    $('photoDriver').disabled=true;
+    say('photoStatus','완료 사진 조회 중…');
+    try{
+      const result=await get('admin/delivery-status?date='+encodeURIComponent(dayKey));
+      if(seq!==gallerySeq||token!==authToken||dayKey!==$('deliveryDate').value)return;
+      galleryRows=(result.rows||[]).filter(r=>r.status==='done'&&r.has_photo).sort((a,b)=>String(b.completed_at||'').localeCompare(String(a.completed_at||'')));
+      const picker=$('photoDriver'),previous=picker.value;picker.replaceChildren(new Option('전체 기사',''));
+      const drivers=new Map(galleryRows.map(r=>[String(r.user_id),r.driver]));
+      for(const [id,name] of drivers)picker.add(new Option(name||('기사 '+id),id));
+      if(drivers.has(previous))picker.value=previous;
+      void appendPhotos();
+    }catch(e){if(seq===gallerySeq)say('photoStatus','완료 사진 조회 실패: '+e.message);}
+    finally{if(seq===gallerySeq)$('photoDriver').disabled=false;}
+  }
+  async function appendPhotos(){
+    const rows=selectedPhotos(),dayKey=$('deliveryDate').value,token=authToken,seq=gallerySeq;
+    if(!token)return;
+    if(!galleryController)galleryController=new AbortController();
+    const signal=galleryController.signal;
+    const page=rows.slice(galleryOffset,galleryOffset+18);galleryOffset+=page.length;
+    $('morePhotos').hidden=true;
+    say('photoStatus',dayKey+' · 완료 사진 '+rows.length+'장'+(rows.length?' · '+galleryOffset+'장 표시':' (사진 없음)'));
+    const tasks=page.map(row=>{
+      const button=liveElement('button','photo-card');button.type='button';
+      const thumb=liveElement('div','photo-thumb','사진 불러오는 중…');
+      const caption=liveElement('span','photo-caption');
+      caption.append(liveElement('strong','',row.recipient||row.waybill||'배송 사진'),liveElement('small','',row.driver+' · '+row.round+'회차 · '+(row.waybill||'')),liveElement('small','',row.completed_at||''));
+      button.append(thumb,caption);button.addEventListener('click',()=>void viewAdminProof(row,dayKey));
+      $('photoGrid').append(button);
+      return async()=>{
+        try{
+          const query=new URLSearchParams({date:dayKey,user_id:String(row.user_id),stop_id:row.stop_id,kind:'delivery'});
+          const res=await fetch(API_BASE+'admin/delivery-proof?'+query,{credentials:'omit',cache:'no-store',headers:{Authorization:'Bearer '+token},signal});
+          if(!res.ok||!/^image\/jpeg/i.test(res.headers.get('Content-Type')||''))throw Error('사진 조회 실패');
+          const blob=await res.blob();
+          if(seq!==gallerySeq||token!==authToken||signal.aborted)return;
+          const url=URL.createObjectURL(blob);galleryUrls.push(url);
+          const img=document.createElement('img');img.alt=(row.recipient||row.waybill)+' 배송 완료 사진';img.src=url;thumb.replaceChildren(img);
+        }catch(e){if(seq===gallerySeq&&!signal.aborted)thumb.textContent='사진 조회 실패 · 눌러 다시 확인';}
+      };
+    });
+    // Bound concurrent photo requests on the phone-hosted server.
+    for(let i=0;i<tasks.length;i+=4){if(signal.aborted||seq!==gallerySeq)return;await Promise.all(tasks.slice(i,i+4).map(run=>run()));}
+    if(seq===gallerySeq)$('morePhotos').hidden=galleryOffset>=rows.length;
+  }
   const customersView=new URLSearchParams(location.search).get('view')==='customers';
   const businessesView=new URLSearchParams(location.search).get('view')==='businesses';
   let businessSeq=0,businessOffset=0,businessTimer;
@@ -616,6 +679,7 @@
     finally{if(seq===deliveryStatusSeq)liveBusy=false;}
   }
   async function loadDay() {
+    if(photosView){await loadPhotos();return;}
     void loadDeliveryStatus();
     if(liveView)return;
     const date=$('deliveryDate').value;
@@ -985,6 +1049,7 @@
     $('smsTemplatesDialog').addEventListener('cancel',e=>{if(smsTemplatesBusy)e.preventDefault();});
     $('smsTemplatesDialog').addEventListener('close',clearSmsTemplates);
     $('renewDriverCode').addEventListener('click',()=>void issueDriverCode(true));
+    $('driverCodePhone').addEventListener('input',()=>{clearDriverCode();$('renewDriverCode').disabled=false;say('driverCodeExpiry','기사 번호에 맞는 코드를 발급하세요.');});
     $('copyDriverCode').addEventListener('click',copyDriverCode);
     $('closeDriverCode').addEventListener('click',()=>$('driverCodeDialog').close());
     $('driverCodeDialog').addEventListener('close',clearDriverCode);
@@ -994,6 +1059,16 @@
     $('liveStatusFilter').addEventListener('change',e=>{liveFilter=e.target.value;renderLive();});
     $('liveDetailClose').addEventListener('click',()=>$('liveDetailDialog').close());
     $('liveDetailDialog').addEventListener('close',()=>{++liveDetailSeq;$('liveDetailFields').replaceChildren();$('liveDetailPhoto').onclick=null;$('liveDetailReceipt').onclick=null;});
+    if(photosView){
+      document.body.classList.add('photos-view');document.querySelector('h1').textContent='배송 완료 사진';
+      $('photoPanel').hidden=false;
+    }
+    $('photoDriver').addEventListener('change',()=>{if($('photoDriver').disabled)return;clearGallery();void appendPhotos();});
+    $('morePhotos').addEventListener('click',()=>void appendPhotos());
+    $('photoSize').addEventListener('input',()=>{$('photoGrid').style.setProperty('--photo-size',$('photoSize').value+'px');});
+    $('proofZoomOut').addEventListener('click',()=>setProofZoom(proofZoom-25));
+    $('proofZoomIn').addEventListener('click',()=>setProofZoom(proofZoom+25));
+    $('proofZoomReset').addEventListener('click',()=>setProofZoom(100));
     if(businessesView){
       document.body.classList.add('businesses-view');document.querySelector('h1').textContent='업체 마스터';
       $('businessPanel').hidden=false;
@@ -1006,7 +1081,7 @@
     if(liveView){
       document.body.classList.add('live-view');document.querySelector('h1').textContent='기사별 배송현황 LIVE';
     }
-    const refreshLiveStatus=()=>{if(!customersView&&!businessesView&&authToken&&!document.hidden&&!liveBusy&&!$('dashboard').hidden)void loadDeliveryStatus();};
+    const refreshLiveStatus=()=>{if(!photosView&&!customersView&&!businessesView&&authToken&&!document.hidden&&!liveBusy&&!$('dashboard').hidden)void loadDeliveryStatus();};
     setInterval(refreshLiveStatus,60000);
     document.addEventListener('visibilitychange',refreshLiveStatus);
     $('adminProofClose').addEventListener('click',()=>$('adminProofDialog').close());

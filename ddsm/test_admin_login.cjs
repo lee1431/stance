@@ -121,5 +121,50 @@ w.fetch=async(url,opts)=>{
  assert.equal(coordinateWrites,1);assert.equal(lookups,2);
  assert.ok($('rawBody').querySelector('tr[data-id="3"]'));
  assert.match($('importStatus').textContent,/위치 미확인/);
- console.log('Admin login, recurring edit and address geocode tests passed');
+ // A separate photo page uses the same admin session, but never calls
+ // the raw delivery or geocoding endpoints.
+ const gallery=new JSDOM(read('admin/index.html'),{url:'https://llsshh.com/ddsm/admin/?view=photos',runScripts:'outside-only'});
+ const g=gallery.window, by=id=>g.document.getElementById(id), seen=[], revoked=[];
+ g.sessionStorage.setItem('ddsm:admin:session:v2',JSON.stringify({token,center:'a',expires_at:Date.now()/1000+3600}));
+ g.HTMLDialogElement.prototype.showModal=function(){this.setAttribute('open','');};
+ g.HTMLDialogElement.prototype.close=function(){if(this.hasAttribute('open')){this.removeAttribute('open');this.dispatchEvent(new g.Event('close'));}};
+ let serial=0;g.URL.createObjectURL=()=> 'blob:mock-'+(++serial);g.URL.revokeObjectURL=url=>revoked.push(url);
+ let firstDate;
+ const photoRow=(id,driver,status,has_photo)=>({user_id:driver,driver:'0101234567'+driver,round:1,stop_id:id,waybill:id,recipient:'고객 '+id,status,has_photo,completed_at:'2026-12-24 05:00:00'});
+ g.fetch=async(url,opts)=>{
+   const endpoint=new URL(url).pathname.split('/ddsm/api/')[1], q=new URL(url).searchParams;
+   seen.push({endpoint,date:q.get('date'),kind:q.get('kind')});
+   if(endpoint==='connection/admin-centers')return result(true,200,{ok:true,centers:[{id:'a',name:'충주센터'}]});
+   assert.equal(opts.headers.Authorization,'Bearer '+token);
+   if(endpoint==='admin/me')return result(true,200,{ok:true,admin:true});
+   if(endpoint==='admin/delivery-status'){
+     firstDate??=q.get('date');
+     return result(true,200,{ok:true,rows:q.get('date')===firstDate?[photoRow('p1',1,'done',true),photoRow('p2',2,'done',true),photoRow('pending',1,'pending',true),photoRow('missing',1,'done',false)]:[]});
+   }
+   if(endpoint==='admin/delivery-proof'){
+     assert.equal(q.get('date'),firstDate);assert.equal(q.get('kind'),'delivery');assert.match(q.get('stop_id'),/^p[12]$/);
+     return {ok:true,headers:{get:()=> 'image/jpeg'},blob:async()=>new g.Blob(['photo'],{type:'image/jpeg'})};
+   }
+   throw Error('Unexpected gallery request '+endpoint);
+ };
+ try{
+   g.eval(read('admin/admin.js'));await tick();await tick();
+   assert.equal(by('photoPanel').hidden,false);
+   assert.equal(by('photoGrid').querySelectorAll('.photo-card img').length,2);
+   assert.equal(by('photoDriver').options.length,3);
+   by('photoSize').value='300';by('photoSize').dispatchEvent(new g.Event('input'));
+   assert.equal(by('photoGrid').style.getPropertyValue('--photo-size'),'300px');
+   by('photoDriver').value='1';by('photoDriver').dispatchEvent(new g.Event('change'));await tick();
+   assert.equal(by('photoGrid').querySelectorAll('.photo-card').length,1);
+   by('photoGrid').querySelector('button').click();await tick();
+   assert.equal(by('adminProofImage').hidden,false);
+   by('proofZoomIn').click();assert.equal(by('proofZoomLevel').textContent,'125%');
+   by('proofZoomOut').click();assert.equal(by('proofZoomLevel').textContent,'100%');
+   by('deliveryDate').value=firstDate==='2026-12-23'?'2026-12-22':'2026-12-23';by('deliveryDate').dispatchEvent(new g.Event('change'));await tick();
+   assert.equal(by('photoGrid').children.length,0);
+   assert.equal(by('adminProofDialog').open,false);
+   assert.ok(revoked.length>=3);
+   assert.ok(!seen.some(r=>r.endpoint.startsWith('admin/deliveries')));
+ }finally{gallery.window.close();}
+ console.log('Admin login, recurring edit, address geocode and photo gallery tests passed');
 })().catch(e=>{console.error(e);process.exitCode=1;}).finally(()=>dom.window.close());
