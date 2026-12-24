@@ -6,18 +6,24 @@
 <meta name="theme-color" content="#F8F7F4">
 <title>DDSM | 센터 관리콘솔</title>
 <link rel="icon" href="../favicon.svg?v=vehicle-20261118" type="image/svg+xml">
-<link rel="stylesheet" href="admin.css?v=17-address-photos">
+<link rel="stylesheet" href="admin.css?v=18-console-nav">
 <script src="../naver-map.js?v=3-shared-sdk" defer></script>
 <script src="../address-utils.js?v=3-attached-units" defer></script>
-<script src="admin.js?v=31-address-photos" defer></script>
+<script src="admin.js?v=32-console-nav" defer></script>
 </head>
 <body>
 <div class="shell">
  <header class="topbar">
   <div class="branding"><a href="../" class="home-link" aria-label="DDSM 홈으로">D</a>
    <div><span class="eyebrow">DDSM CENTER</span><h1>센터 관리콘솔</h1></div></div>
-  <div class="top-actions"><a class="live-link" href="?view=live">기사별 배송현황 LIVE</a><a class="photos-link" href="?view=photos">배송 완료 사진</a><a class="customers-link" href="?view=customers">고객정보</a><a class="business-link" href="?view=businesses">업체 마스터</a><a class="console-link" href="./">센터 관리콘솔</a><span id="authBadge">센터 선택</span><button id="changeCenter" type="button" hidden>센터 변경 · 로그아웃</button></div>
+  <div class="top-actions"><span id="authBadge">센터 선택</span><button id="changeCenter" type="button" hidden>센터 변경 · 로그아웃</button></div>
  </header>
+ <nav id="mainNav" class="admin-nav" aria-label="관리콘솔 대메뉴" hidden>
+  <a href="./" data-nav="home">메인화면</a>
+  <a href="?view=upload" data-nav="upload">업로드&amp;지도</a>
+  <a href="?view=photos" data-nav="delivery">배송현황</a>
+  <a href="?view=settings" data-nav="settings">설정</a>
+ </nav>
  <section id="centerPanel" class="auth-panel">
   <h2>센터 선택</h2>
   <p id="centerStatus" role="status">센터 목록을 불러오는 중입니다.</p>
@@ -30,9 +36,25 @@
   </form>
  </section>
  <main id="dashboard" hidden>
-  <section class="toolbar"><button id="showDriverCode" class="primary" type="button">기사 연결 코드</button><button id="showPaymentSettings" type="button">입금계좌 설정</button><button id="showSmsTemplates" type="button">문자 문구 설정</button><p id="driverCodeStatus" role="status">기사 번호별 전용 연결 코드를 발급하세요.</p></section>
-  <section class="toolbar">
-   <div class="date-box"><label for="deliveryDate">조회 날짜</label><input id="deliveryDate" type="date"><button id="refreshBtn" type="button">새로고침</button></div>
+  <section class="subnav" data-admin-page="photos live" hidden aria-label="배송현황 메뉴">
+   <a href="?view=photos" data-subnav="photos">배송 완료 사진</a><a href="?view=live" data-subnav="live">기사별 실시간 현황</a>
+  </section>
+  <section class="subnav" data-admin-page="settings customers businesses" hidden aria-label="설정 메뉴">
+   <a href="?view=settings" data-subnav="settings">센터 설정</a><a href="?view=customers" data-subnav="customers">고객정보</a><a href="?view=businesses" data-subnav="businesses">업체 마스터</a>
+  </section>
+  <section id="settingsPanel" class="data-panel" data-admin-page="settings" hidden>
+   <div class="section-head"><div><h2>센터 설정</h2><p>기사 연결 및 센터 공통 정보를 관리합니다.</p></div></div>
+   <div class="settings-grid">
+    <button id="showDriverCode" class="settings-item" type="button"><strong>기사 연결 코드</strong><span>기사 휴대전화 번호별 접속 코드 발급</span><span class="settings-arrow" aria-hidden="true">›</span></button>
+    <button id="showPaymentSettings" class="settings-item" type="button"><strong>입금계좌 설정</strong><span>센터 공통 착불금 입금계좌</span><span class="settings-arrow" aria-hidden="true">›</span></button>
+    <button id="showSmsTemplates" class="settings-item" type="button"><strong>문자 문구 설정</strong><span>배송완료 및 착불금 요청 문자</span><span class="settings-arrow" aria-hidden="true">›</span></button>
+    <a class="settings-item" href="?view=customers"><strong>고객정보</strong><span>등록 고객의 주소·전화번호 관리</span><span class="settings-arrow" aria-hidden="true">›</span></a>
+    <a class="settings-item" href="?view=businesses"><strong>업체 마스터</strong><span>누적 업체명 및 주소 조회</span><span class="settings-arrow" aria-hidden="true">›</span></a>
+   </div>
+   <p id="driverCodeStatus" role="status"></p>
+  </section>
+  <section class="toolbar" id="dateToolbar" data-admin-page="home upload photos live customers" hidden>
+   <div class="date-box"><label id="deliveryDateLabel" for="deliveryDate">조회 날짜</label><input id="deliveryDate" type="date"><button id="refreshBtn" type="button">새로고침</button></div>
    <form id="importForm" class="import-box">
     <label for="excelFile" class="file-button">엑셀 파일 선택</label>
     <input type="file" id="excelFile" accept=".xlsx,.xlsm,.xls,.csv" required>
@@ -41,7 +63,22 @@
    </form>
    <p id="importStatus" role="status">기본 목록은 고객정보 4항목으로 유지하며, 새 업로드의 원본 전체 열은 관리자 배송 상세에서 조회할 수 있습니다.</p>
   </section>
-  <section class="data-panel" id="photoPanel" hidden>
+  <section id="homePanel" class="data-panel overview-panel" data-admin-page="home" hidden>
+   <div class="section-head"><div><h2>배송 현황</h2><p id="homeStatus" role="status">배송현황 조회 중…</p></div><a class="overview-link" href="?view=live">실시간 상세 보기 ›</a></div>
+   <div class="overview-stats">
+    <div><span>기사 등록</span><strong id="homeTotal">—</strong><small>건</small></div>
+    <div class="overview-done"><span>배송 완료</span><strong id="homeDone">—</strong><small>건</small></div>
+    <div class="overview-pending"><span>미완료</span><strong id="homePending">—</strong><small>건</small></div>
+    <div><span>완료율</span><strong id="homeRate">—</strong><progress id="homeProgress" aria-label="배송 완료율" max="100" value="0"></progress></div>
+   </div>
+   <div class="home-driver-head"><h3>기사별 진행 상황</h3><span id="homeDriverCount"></span></div>
+   <div id="homeDrivers" class="home-drivers"></div>
+  </section>
+  <section class="home-shortcuts" data-admin-page="home" hidden aria-label="바로가기">
+   <a href="?view=upload"><strong>엑셀 업로드 &amp; 지도</strong><span>당일 배송 물량 등록 및 위치 확인</span><span class="settings-arrow" aria-hidden="true">›</span></a>
+   <a href="?view=photos"><strong>배송 완료 사진</strong><span>배송 증빙 및 영수증 확인</span><span class="settings-arrow" aria-hidden="true">›</span></a>
+  </section>
+  <section class="data-panel" id="photoPanel" data-admin-page="photos" hidden>
    <div class="section-head"><div><h2>배송 완료 사진</h2><p id="photoStatus" role="status">조회 날짜를 선택하세요.</p></div>
     <div class="photo-controls"><label for="photoDriver">기사</label><select id="photoDriver"><option value="">전체 기사</option></select>
      <label for="photoSize">사진 크기</label><input id="photoSize" aria-label="사진 크기" type="range" min="120" max="360" step="30" value="210"></div>
@@ -49,14 +86,14 @@
    <div id="photoGrid" class="photo-grid"></div>
    <button id="morePhotos" type="button" hidden>사진 더 보기</button>
   </section>
-  <section class="stat-grid" aria-label="배송 통계">
+  <section class="stat-grid" data-admin-page="upload" hidden aria-label="배송 통계">
    <div><strong id="totalCount">0</strong><span>당일 전체</span></div>
    <div><strong id="mapCount">0</strong><span>지도 표시</span></div>
    <div><strong id="missingCount">0</strong><span>위치 미확인</span></div>
    <div><strong id="lastImport">—</strong><span>최근 업로드</span></div>
   </section>
-  <section class="data-panel" id="livePanel">
-    <div class="section-head"><div><h2>기사별 배송현황 LIVE</h2><p>기사 선택 · 회차별 순번 · 배송 상세 · 완료 사진 · 1분마다 자동 갱신</p></div><div class="map-actions"><a class="live-link" href="?view=live">라이브 페이지 열기</a><button id="refreshDeliveryStatus" type="button">새로고침</button></div></div>
+  <section class="data-panel" id="livePanel" data-admin-page="live" hidden>
+    <div class="section-head"><div><h2>기사별 배송현황 LIVE</h2><p>기사 선택 · 회차별 순번 · 배송 상세 · 완료 사진 · 1분마다 자동 갱신</p></div><div class="map-actions"><button id="refreshDeliveryStatus" type="button">새로고침</button></div></div>
     <p id="deliveryStatusInfo" role="status"></p>
     <details id="liveListDetails" style="margin-top:10px"><summary style="cursor:pointer;font-weight:750;font-size:13px;padding:10px 13px;border:1px solid #CFE2DD;border-radius:10px;background:#DDF3F0">기사별 배송 목록 펼치기 / 접기</summary>
     <div id="liveDrivers" class="live-drivers" aria-label="기사 선택"></div>
@@ -64,9 +101,8 @@
     <div id="liveMapSection"><div id="liveMapCanvas" class="live-map-canvas" aria-label="기사별 배송 지도"></div><div class="live-legend"><span class="pending">● 미완료</span><span class="done">● 완료</span><span class="mixed">● 일부 완료</span><span id="liveMapInfo" role="status"></span></div></div>
     <div class="table-scroll"><table><thead><tr><th>순번</th><th>운송장</th><th>수취인</th><th>기사</th><th>회차</th><th>주소</th><th>상태</th><th>완료 시각</th><th>상세 / 사진</th></tr></thead><tbody id="deliveryStatusBody"></tbody></table></div>
     </details>
-    <script>if(new URLSearchParams(location.search).get("view")==="live"){document.getElementById("liveListDetails").open=true;}</script>
    </section>
-   <section class="map-panel">
+   <section class="map-panel" id="uploadMapPanel" data-admin-page="upload" hidden>
    <div class="section-head">
     <div><h2>오늘의 전체 배송 지도</h2><p>회차·기사 구분 없이 원본 전체 물량 표시 · 마커를 누르면 행 선택</p></div>
     <div class="map-actions"><button id="fitBtn" type="button">◎ 전체 보기</button><button id="geocodeBtn" type="button">주소 좌표 찾기</button></div>
@@ -84,7 +120,7 @@
     <button id="filterMissingBtn" type="button">미확인 목록 전체 보기</button></div>
    <div id="unlocatedChips" class="unlocated-chips"></div>
   </section>
-  <section class="data-panel" id="businessPanel" hidden>
+  <section class="data-panel" id="businessPanel" data-admin-page="businesses" hidden>
    <div class="section-head"><div><h2>업체 마스터</h2><p>엑셀 원본에서 누적된 업체명과 주소입니다. 미확인 주소는 별도로 표시합니다.</p></div><button id="refreshBusinesses" type="button">새로고침</button></div>
    <input id="businessSearch" type="search" placeholder="업체명 · 주소 검색" aria-label="업체 검색">
    <p id="businessStatus" role="status"></p>
@@ -95,7 +131,7 @@
    <h2 id="businessDialogTitle"></h2><p id="businessDialogAddress"></p><p id="businessDialogDates"></p>
    <div class="address-dialog-actions"><button id="businessDialogClose" type="button">닫기</button></div>
   </dialog>
-  <section class="data-panel" id="customersPanel">
+  <section class="data-panel" id="customersPanel" data-admin-page="customers" hidden>
    <div class="section-head"><div><h2>고객정보</h2><p>검증된 업체명, 주소, 전화번호를 관리합니다. 등록된 배송지는 원본 업로드보다 우선 참조합니다.</p></div><div class="map-actions"><button id="refreshRecurring" type="button">조회</button><button id="toggleRecurring" type="button" aria-expanded="true" aria-controls="recurringContent">접기 ▴</button></div></div>
    <div id="recurringContent">
    <form id="customerCreateForm" class="customer-form">
@@ -124,7 +160,7 @@
      <button id="linkDestinationBtn" type="button">선택한 기존 배송지 연결</button>
    </div>
   </section>
-  <section class="data-panel">
+  <section class="data-panel" id="uploadListPanel" data-admin-page="upload" hidden>
    <div class="section-head">
     <div><h2>당일 배송 목록</h2><p>고객정보 4개 항목만 표시합니다. 도로명주소 우선, 지번주소 대체입니다.</p></div>
     <div class="filters">

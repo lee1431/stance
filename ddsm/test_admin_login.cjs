@@ -3,11 +3,11 @@ const fs=require('node:fs'),path=require('node:path');
 const {JSDOM}=require('jsdom');
 const read=p=>fs.readFileSync(path.join(__dirname,p),'utf8');
 const tick=()=>new Promise(r=>setTimeout(r,25));
-const dom=new JSDOM(read('admin/index.html'),{url:'https://llsshh.com/ddsm/admin/',runScripts:'outside-only'});
-const w=dom.window,$=id=>w.document.getElementById(id);
+let dom=new JSDOM(read('admin/index.html'),{url:'https://llsshh.com/ddsm/admin/?view=settings',runScripts:'outside-only'});
+let w=dom.window;const $=id=>w.document.getElementById(id);
 let oldApi=true,requests=[],token='s_a_'+'k'.repeat(64);
 let recurring={id:1,recipient_name:'고객A',phone:'',address:'충주시 문화동',lat:null,lng:null},updates=0;
-let deliveries=[],coordinateWrites=0,lookups=0;
+let deliveries=[],coordinateWrites=0,lookups=0,statusRows=[];
 class LatLng{constructor(lat,lng){this.a=lat;this.b=lng;}lat(){return this.a;}lng(){return this.b;}}
 class MapMock{constructor(){}setCenter(){}setZoom(){}fitBounds(){}}
 class MarkerMock{constructor(o){this.position=o.position;}getPosition(){return this.position;}setMap(){}}
@@ -35,7 +35,7 @@ w.fetch=async(url,opts)=>{
  }
  assert.equal(opts.headers.Authorization,'Bearer '+token);
  if(endpoint==='admin/me')return result(true,200,{ok:true,admin:true});
- if(endpoint.startsWith('admin/delivery-status?'))return result(true,200,{ok:true,rows:[]});
+ if(endpoint.startsWith('admin/delivery-status?'))return result(true,200,{ok:true,rows:statusRows});
  if(endpoint==='connection/code'){assert.equal(JSON.parse(opts.body).phone,'01012345678');return result(true,200,{ok:true,center:'a',code:'12345678',expires_at:Date.now()/1000+600});}
  if(endpoint.startsWith('admin/deliveries?'))return result(true,200,{ok:true,total:deliveries.length,located:deliveries.filter(x=>x.located).length,unlocated:deliveries.filter(x=>!x.located).length,rows:deliveries.map(x=>({...x})),columns:[]});
  if(endpoint.startsWith('admin/deliveries/')&&endpoint.endsWith('/location')){
@@ -47,9 +47,29 @@ w.fetch=async(url,opts)=>{
    return result(true,200,{ok:true,destination_id:id});
  }
  if(endpoint.startsWith('admin/customers?'))return result(true,200,{ok:true,recipients:[{...recurring}]});
+ if(endpoint.startsWith('admin/business-master?'))return result(true,200,{ok:true,businesses:[],total:0,matched:0});
  if(endpoint==='admin/customers/1/update'){updates++;recurring={...recurring,...JSON.parse(opts.body)};return result(true,200,{ok:true});}
  throw Error('Unexpected endpoint '+endpoint);
 };
+const fetchMock=w.fetch;
+function primaryMenu(expected){
+ const links=[...$('mainNav').querySelectorAll('a')];
+ assert.deepEqual(links.map(a=>a.textContent),['메인화면','업로드&지도','배송현황','설정']);
+ assert.equal(links.filter(a=>a.getAttribute('aria-current')==='page').length,1);
+ assert.equal(links.find(a=>a.getAttribute('aria-current')==='page').dataset.nav,expected);
+}
+async function switchPage(view,group){
+ const stored={};for(let i=0;i<w.sessionStorage.length;i++){const key=w.sessionStorage.key(i);stored[key]=w.sessionStorage.getItem(key);}
+ dom.window.close();
+ dom=new JSDOM(read('admin/index.html'),{url:'https://llsshh.com/ddsm/admin/'+(view?'?view='+view:''),runScripts:'outside-only'});
+ w=dom.window;for(const [key,value] of Object.entries(stored))w.sessionStorage.setItem(key,value);
+ w.requestAnimationFrame=()=>0;w.fetch=fetchMock;
+ w.HTMLDialogElement.prototype.showModal=function(){this.setAttribute('open','');};
+ w.HTMLDialogElement.prototype.close=function(){this.removeAttribute('open');this.dispatchEvent(new w.Event('close'));};
+ w.DDSM_NaverMap={loadSdk:async()=>{throw Error('mock SDK disabled');}};
+ w.eval(read('admin/admin.js'));await tick();await tick();
+ assert.equal($('dashboard').hidden,false);assert.equal($('mainNav').hidden,false);primaryMenu(group);
+}
 (async()=>{
  w.eval(read('admin/admin.js'));await tick();
  assert.equal($('adminPasswordRow').hidden,false);
@@ -61,6 +81,7 @@ w.fetch=async(url,opts)=>{
  oldApi=false;$('retryCenter').click();await tick();
  assert.equal($('centerSelect').options.length,2);
  assert.equal($('dashboard').hidden,true);
+ assert.equal($('mainNav').hidden,true);
  assert.equal($('centerSelect').disabled,false);
  assert.equal($('adminPasswordRow').hidden,false);
  assert.equal(w.localStorage.getItem('ddsm:center:admin:v1'),null);
@@ -71,6 +92,9 @@ w.fetch=async(url,opts)=>{
  $('adminPassword').value='test-password';
  $('centerLoginForm').dispatchEvent(new w.Event('submit',{bubbles:true,cancelable:true}));await tick();await tick();
  assert.equal($('dashboard').hidden,false);
+ assert.equal($('mainNav').hidden,false);primaryMenu('settings');
+ assert.equal($('settingsPanel').hidden,false);assert.equal($('uploadMapPanel').hidden,true);assert.equal($('dateToolbar').hidden,true);
+ assert.ok(!requests.some(x=>x.endpoint.startsWith('admin/deliveries?')||x.endpoint.startsWith('admin/delivery-status?')||x.endpoint.startsWith('admin/customers?')));
  assert.equal($('centerPanel').hidden,true);
  assert.equal($('adminPassword').value,'');
  assert.equal(JSON.parse(w.sessionStorage.getItem('ddsm:admin:session:v2')).token,token);
@@ -83,6 +107,8 @@ w.fetch=async(url,opts)=>{
  $('renewDriverCode').click();await tick();
  assert.equal($('driverCodeValue').textContent,'1234 5678');
  $('closeDriverCode').click();
+ await switchPage('customers','settings');
+ assert.equal($('customersPanel').hidden,false);assert.equal($('settingsPanel').hidden,true);assert.equal($('uploadMapPanel').hidden,true);assert.equal($('dateToolbar').hidden,false);
  const fields=$('recurringBody').querySelectorAll('input');
  assert.equal(fields.length,3);
  fields[0].value='고객A 변경';fields[0].dispatchEvent(new w.Event('input'));
@@ -105,8 +131,11 @@ w.fetch=async(url,opts)=>{
  assert.equal(recurring.recipient_name,'고객A 변경');
  assert.equal(recurring.address,'충주시 금봉로 21');
  assert.equal($('recurringBody').querySelector('input[type=tel]').value,'01012345678');
- assert.ok(requests.filter(x=>x.endpoint.startsWith('admin/deliveries?')).length>before);
- assert.match($('importStatus').textContent,/갱신 완료/);
+ assert.equal(requests.filter(x=>x.endpoint.startsWith('admin/deliveries?')).length,before);
+ assert.match($('recurringStatus').textContent,/갱신 완료/);
+ $('deliveryDate').value='2026-12-23';$('deliveryDate').dispatchEvent(new w.Event('change'));await tick();
+ await switchPage('upload','upload');
+ assert.equal($('deliveryDate').value,'2026-12-23');assert.equal($('importForm').hidden,false);assert.equal($('uploadMapPanel').hidden,false);assert.equal($('uploadListPanel').hidden,false);assert.equal($('customersPanel').hidden,true);assert.equal($('livePanel').hidden,true);
  w.DDSM_NaverMap={loadSdk:async()=>sdk};
  w.DDSM_Address={resolve:async(_sdk,addresses)=>{lookups++;return addresses[0].includes('금봉로')?{lat:36.99,lng:127.92,verified:true}:{lat:36.98,lng:127.91,verified:false};}};
  deliveries=[1,2,3].map(id=>({id,business_name:'테스트 '+id,waybill:String(id),source_address:'',registry_address:'',destination_id:null,lat:null,lng:null,located:false,name_only:true}));
@@ -131,6 +160,18 @@ w.fetch=async(url,opts)=>{
  assert.equal(coordinateWrites,1);assert.equal(lookups,2);
  assert.ok($('rawBody').querySelector('tr[data-id="3"]'));
  assert.match($('importStatus').textContent,/위치 미확인/);
+ const statusRow=(i,user,status)=>({user_id:user,driver:'기사 '+user,round:1,stop_id:'s'+i,waybill:'s'+i,recipient:'테스트',status});
+ statusRows=[statusRow(1,1,'done'),statusRow(2,1,'pending'),statusRow(3,2,'done')];
+ const homeStart=requests.length;
+ await switchPage('','home');
+ assert.equal($('homePanel').hidden,false);assert.equal($('uploadMapPanel').hidden,true);assert.equal($('importForm').hidden,true);assert.equal($('livePanel').hidden,true);
+ assert.equal($('homeTotal').textContent,'3');assert.equal($('homeDone').textContent,'2');assert.equal($('homePending').textContent,'1');assert.equal($('homeRate').textContent,'67%');
+ assert.equal($('homeDrivers').children.length,2);assert.equal($('homeProgress').value,67);
+ assert.ok(!requests.slice(homeStart).some(x=>x.endpoint.startsWith('admin/deliveries?')||x.endpoint.startsWith('admin/customers?')));
+ await switchPage('live','delivery');
+ assert.equal($('livePanel').hidden,false);assert.equal($('liveListDetails').open,true);assert.equal($('photoPanel').hidden,true);assert.equal($('deliveryStatusBody').children.length,3);
+ await switchPage('businesses','settings');
+ assert.equal($('businessPanel').hidden,false);assert.equal($('dateToolbar').hidden,true);assert.equal($('settingsPanel').hidden,true);
  // A separate photo page uses the same admin session, but never calls
  // the raw delivery or geocoding endpoints.
  const gallery=new JSDOM(read('admin/index.html'),{url:'https://llsshh.com/ddsm/admin/?view=photos',runScripts:'outside-only'});
@@ -162,6 +203,8 @@ w.fetch=async(url,opts)=>{
  try{
    g.eval(read('admin/admin.js'));await tick();await tick();
    assert.equal(by('photoPanel').hidden,false);
+   assert.equal(by('mainNav').querySelector('[aria-current=page]').dataset.nav,'delivery');
+   assert.equal(by('uploadMapPanel').hidden,true);assert.equal(by('importForm').hidden,true);
    assert.equal(by('photoGrid').querySelectorAll('.photo-card img').length,5);
    assert.equal(by('photoGrid').querySelectorAll('.receipt-indicator').length,3);
    assert.equal(by('photoDriver').options.length,3);
