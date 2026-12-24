@@ -64,7 +64,7 @@ def create_app() -> Flask:
     app.json.ensure_ascii = False
     # Short-lived codes for the single Waitress process; reset on restart.
     code_lock = threading.Lock()
-    center_codes = {}  # center -> (code, expiry)
+    center_codes = {}  # (center, phone) -> (code, expiry)
     failed_codes = []
     CODE_TTL = 600
     CODE_FAILURE_LIMIT = 30
@@ -183,8 +183,8 @@ def create_app() -> Flask:
         if role == "d":
             digest = hashlib.sha256(request.headers["Authorization"][7:].encode("ascii")).hexdigest()
             with closing(connect()) as db:
-                row = db.execute("SELECT user_id FROM ddsm_device_tokens WHERE token_hash=?", (digest,)).fetchone()
-            return {"id": row[0], "center_admin": False} if row else None
+                row = db.execute("SELECT t.user_id, u.phone FROM ddsm_device_tokens t JOIN users u ON u.id=t.user_id WHERE t.token_hash=?", (digest,)).fetchone()
+            return {"id": row[0], "phone": row[1], "center_admin": False} if row else None
         digest = token_digest()
         if not digest:
             return None
@@ -203,7 +203,7 @@ def create_app() -> Flask:
 
     @app.get("/ddsm/api/health")
     def health():
-        return jsonify(ok=True, service="ddsm", status="ready", center_connection=True, center_code_login=True, admin_center_login=True)
+        return jsonify(ok=True, service="ddsm", status="ready", center_connection=True, center_code_login=True, admin_center_login=True, driver_phone_identity=True)
 
     @app.get("/ddsm/api/connection/centers")
     def list_centers():
@@ -276,60 +276,76 @@ def create_app() -> Flask:
         if getattr(g, "center_role", None) != "a":
             return jsonify(ok=False, error="센터 관리자 권한이 필요합니다."), 403
         cid = g.center_id
+        phone = clean_phone(body().get("phone"))
+        if not PHONE_PATTERN.fullmatch(phone):
+            return jsonify(ok=False, error="기사 휴대전화 번호를 입력하세요."), 400
         now = int(time.time())
+        key = (cid, phone)
         with code_lock:
-            active = center_codes.get(cid)
-            if active and active[1] > now and body().get("renew") is not True:
+            for expired in [k for k, v in center_codes.items() if v[1] <= now]:
+                center_codes.pop(expired, None)
+            active = center_codes.get(key)
+            if active and body().get("renew") is not True:
                 code, expires = active
             else:
-                used = {entry[0] for entry in center_codes.values() if entry[1] > now}
+                used = {entry[0] for entry in center_codes.values()}
                 code = f"{secrets.randbelow(100000000):08d}"
                 while code in used:
                     code = f"{secrets.randbelow(100000000):08d}"
                 expires = now + CODE_TTL
-                center_codes[cid] = (code, expires)
+                center_codes[key] = (code, expires)
         return jsonify(ok=True, center=cid, name=centers[cid]["name"], code=code, expires_at=expires)
 
     @app.post("/ddsm/api/connection/code-login")
     def login_center_code():
         value = body()
         code, device = value.get("code"), value.get("device")
+        phone = clean_phone(value.get("phone"))
         requested_center = value.get("center")
         if not isinstance(code, str) or not re.fullmatch(r"[0-9]{8}", code):
             return jsonify(ok=False, error="숫자 8자리 센터 코드를 입력하세요."), 400
+        if not PHONE_PATTERN.fullmatch(phone):
+            return jsonify(ok=False, error="기사 휴대전화 번호를 확인하세요."), 400
         if device is not None and (not isinstance(device, str) or not re.fullmatch(r"[a-f0-9]{64}", device)):
             return jsonify(ok=False, error="기기 연결 정보가 올바르지 않습니다."), 400
         now = int(time.time())
         with code_lock:
-            # Global failed-guess budget, independent of proxy IP headers.
             failed_codes[:] = [t for t in failed_codes if t > now - CODE_TTL]
             if len(failed_codes) >= CODE_FAILURE_LIMIT:
                 return jsonify(ok=False, error="인증 시도가 많습니다. 잠시 후 다시 시도하세요."), 429
-            cid = next((c for c, (k, expiry) in center_codes.items()
-                        if expiry > now and hmac.compare_digest(k, code)), None)
+            cid = next((c for (c, p), (k, expiry) in center_codes.items()
+                        if p == phone and expiry > now and hmac.compare_digest(k, code)), None)
             if cid is None or (device is not None and requested_center != cid):
                 failed_codes.append(now)
-                return jsonify(ok=False, error="센터 코드가 틀렸거나 만료되었습니다."), 403
-        # Resolve center first to reuse the existing per-center device identity.
-        # Never return the permanent invitation secret.
-        if device is None:
-            return jsonify(ok=True, center=cid, name=centers[cid]["name"])
-        return register_device(cid, device)
+                return jsonify(ok=False, error="전화번호 또는 센터 코드가 틀렸거나 만료되었습니다."), 403
+            # Resolve first, then register a device with the same phone-bound code.
+            if device is None:
+                return jsonify(ok=True, center=cid, name=centers[cid]["name"])
+            result = register_device(cid, device, phone)
+            return result
 
-    def register_device(cid, device):
+    def register_device(cid, device, phone=None):
         g.center_db = center_dir / (cid + ".sqlite")
         token = "d_" + cid + "_" + device
         digest = hashlib.sha256(token.encode("ascii")).hexdigest()
         with closing(connect()) as db:
             db.execute("BEGIN IMMEDIATE")
-            row = db.execute("SELECT user_id FROM ddsm_device_tokens WHERE token_hash=?", (digest,)).fetchone()
+            row = db.execute("SELECT t.user_id,u.phone FROM ddsm_device_tokens t JOIN users u ON u.id=t.user_id WHERE t.token_hash=?", (digest,)).fetchone()
+            if row and phone and row["phone"] != phone:
+                return jsonify(ok=False, error="다른 기사 기기 정보입니다. 새 기기로 연결하세요."), 409
+            if row and not phone and not row["phone"].startswith("device:"):
+                return jsonify(ok=False, error="기사 전화번호와 전용 코드로 연결하세요."), 403
             if not row:
                 if db.execute("SELECT COUNT(*) FROM ddsm_device_tokens").fetchone()[0] >= 5000:
                     return jsonify(ok=False, error="센터 기기 등록 한도를 초과했습니다."), 503
-                user_id = db.execute("INSERT INTO users(phone,password_hash) VALUES (?, '!')", ("device:" + digest,)).lastrowid
+                # Legacy invitation tokens remain isolated. Phone identities are
+                # created/reused only after a phone-bound administrator code.
+                identity = phone or ("device:" + digest)
+                db.execute("INSERT OR IGNORE INTO users(phone,password_hash) VALUES (?, '!')", (identity,))
+                user_id = db.execute("SELECT id FROM users WHERE phone=?", (identity,)).fetchone()[0]
                 db.execute("INSERT INTO ddsm_device_tokens(token_hash,user_id) VALUES (?,?)", (digest,user_id))
             db.commit()
-        return jsonify(ok=True, token=token, center=cid, name=centers[cid]["name"])
+        return jsonify(ok=True, token=token, center=cid, name=centers[cid]["name"], phone=phone)
 
     @app.post("/ddsm/api/auth/register")
     def register():

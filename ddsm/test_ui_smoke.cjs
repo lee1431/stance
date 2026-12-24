@@ -21,11 +21,11 @@ w.HTMLDialogElement.prototype.showModal=function(){this.setAttribute('open','');
 w.HTMLDialogElement.prototype.close=function(){if(!this.hasAttribute('open'))return;this.removeAttribute('open');this.dispatchEvent(new w.Event('close'));};
 w.fetch=(url, opts={})=>{
   if(url.endsWith('connection/code-login')){
-    codeRequests++;const req=JSON.parse(opts.body);
+    codeRequests++;const req=JSON.parse(opts.body);assert.equal(req.phone,'01012345678');
     if(req.code!=='01234567')return Promise.resolve({ok:false,status:403,json:async()=>({ok:false,error:'센터 코드가 틀렸거나 만료되었습니다.'})});
     if(!req.device)return response({ok:true,center:'a',name:'충주센터'});
     assert.equal(req.center,'a');assert.equal(req.device,'d'.repeat(64));
-    return response({ok:true,token:'d_'+req.center+'_'+req.device,center:req.center,name:'충주센터'});
+    return response({ok:true,token:'d_'+req.center+'_'+req.device,center:req.center,name:'충주센터',phone:req.phone});
   }
   if(url.includes('work-day')) {
     if(opts.method==='PUT'){currentDay=JSON.parse(opts.body).day;revision++;return response({ok:true,revision});}
@@ -68,7 +68,7 @@ else{
     return {data,width,height};
   }}};
 }
-w.localStorage.setItem('ddsm:device:v1:a','d'.repeat(64));
+w.localStorage.setItem('ddsm:device:phone:v2:a:01012345678','d'.repeat(64));
 w.DDSM_NaverMap={loadSdk:async()=>({}),open:()=>{},close:()=>{}};
 w.DDSM_DeliveryMap={render:async(date,stops,callbacks,round)=>{mapState={stops,callbacks,round};},pause:()=>{},fitAll:()=>{fitCalls++;return mapState.stops.length>0;},locate:()=>{locateCalls++;},project:()=>({x:120,y:200}),showDraft:()=>{},clearDraft:()=>{}};
 Object.defineProperties($('deliveryMapStage'),{clientWidth:{value:390},clientHeight:{value:680}});
@@ -189,6 +189,8 @@ w.eval(read('waybill.js'));w.eval(read('center-link.js'));w.eval(read('app.js'))
   assert.equal($('roundScanCount').textContent,'0건 등록');
   assert.equal(currentDay.rounds[0].stops.length,3,'logout does not delete server work');
   const camerasBefore=autofocus;
+  $('driverPhone').value='010-1234-5678';
+  w.localStorage.setItem('ddsm:device:phone:v2:a:01012345678','d'.repeat(64));
   $('centerCode').value='0123a4567';
   $('centerCode').dispatchEvent(new w.Event('input',{bubbles:true}));
   assert.equal($('centerCode').value,'01234567');

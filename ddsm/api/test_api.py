@@ -130,7 +130,7 @@ class DDSMApiTest(unittest.TestCase):
             self.assertTrue(token.startswith("s_login-a_"))
             headers={"Authorization":"Bearer "+token}
             self.assertEqual(client.get(base+"admin/me",headers=headers).status_code,200)
-            self.assertEqual(client.post(base+"connection/code",headers=headers,json={}).get_json()["center"],"login-a")
+            self.assertEqual(client.post(base+"connection/code",headers=headers,json={"phone":"01012345678"}).get_json()["center"],"login-a")
             self.assertEqual(client.get(base+"admin/me",headers={"Authorization":"Bearer "+token.replace("s_login-a_","s_login-b_",1)}).status_code,401)
             self.assertEqual(client.get(base+"driver/work-day",headers=headers,query_string={"date":"2026-11-26"}).status_code,403)
             self.assertEqual(client.get(base+"connection/centers",headers=headers).status_code,403)
@@ -164,34 +164,83 @@ class DDSMApiTest(unittest.TestCase):
             base = "/ddsm/api/connection/"
             admin = {"Authorization": "Bearer a_code-a_"+"c"*64}
             other = {"Authorization": "Bearer a_code-b_"+"c"*64}
+            phone = "01012345678"
             device = "d"*64
             self.assertEqual(client.post(base+"code", json={}).status_code, 401)
-            issued = client.post(base+"code", headers=admin, json={})
+            self.assertEqual(client.post(base+"code", headers=admin, json={}).status_code, 400)
+            issued = client.post(base+"code", headers=admin, json={"phone":"010-1234-5678"})
             self.assertEqual(issued.status_code, 200, issued.get_json())
             data = issued.get_json()
             code = data["code"]
             self.assertRegex(code, r"^[0-9]{8}$")
             self.assertGreater(data["expires_at"], int(time.time()))
-            self.assertEqual(client.post(base+"code", headers=admin, json={}).get_json()["code"], code)
-            self.assertNotEqual(client.post(base+"code", headers=other, json={}).get_json()["code"], code)
-            resolved = client.post(base+"code-login", json={"code":code}).get_json()
+            self.assertEqual(client.post(base+"code", headers=admin, json={"phone":phone}).get_json()["code"], code)
+            other_code = client.post(base+"code", headers=other, json={"phone":phone}).get_json()["code"]
+            self.assertNotEqual(other_code, code)
+            second_phone = "01087654321"
+            second_code = client.post(base+"code", headers=admin, json={"phone":second_phone}).get_json()["code"]
+            self.assertNotEqual(second_code, code)
+            def sign_in(c, p, secret, center="code-a"):
+                return client.post(base+"code-login", json={"code":c,"phone":p,"device":secret,"center":center})
+            resolved = client.post(base+"code-login", json={"code":code,"phone":phone}).get_json()
             self.assertEqual(resolved, {"ok":True,"center":"code-a","name":"충주센터"})
-            self.assertEqual(client.post(base+"code-login", json={"code":code,"device":device,"center":"code-b"}).status_code,403)
-            legacy = client.post(base+"driver",json={"center":"code-a","invite":"a"*64,"device":device})
+            self.assertEqual(sign_in(code,phone,device,"code-b").status_code,403)
+            self.assertEqual(sign_in(code,second_phone,device).status_code,403)
+            self.assertEqual(client.post(base+"code-login",json={"code":code}).status_code,400)
+            legacy = client.post(base+"driver",json={"center":"code-a","invite":"a"*64,"device":"f"*64})
             self.assertEqual(legacy.status_code,200)
-            login = client.post(base+"code-login",json={"code":code,"center":"code-a","device":device})
+            self.assertEqual(sign_in(code,phone,"f"*64).status_code,409)
+            login = sign_in(code,phone,device)
             self.assertEqual(login.status_code,200,login.get_json())
-            self.assertEqual(login.get_json()["token"],legacy.get_json()["token"])
+            self.assertEqual(login.get_json()["phone"],phone)
             driver = {"Authorization":"Bearer "+login.get_json()["token"]}
-            self.assertEqual(client.post(base+"code",headers=driver,json={}).status_code,403)
-            renewed = client.post(base+"code",headers=admin,json={"renew":True}).get_json()
+            self.assertEqual(client.post(base+"code",headers=driver,json={"phone":phone}).status_code,403)
+            self.assertEqual(sign_in(second_code,second_phone,device).status_code,409)
+            # A second device using the same phone gets the same work and proof.
+            second_device = sign_in(code,"010-1234-5678","e"*64)
+            self.assertEqual(second_device.status_code,200,second_device.get_json())
+            same = {"Authorization":"Bearer "+second_device.get_json()["token"]}
+            different = {"Authorization":"Bearer "+sign_in(second_code,second_phone,"a"*64).get_json()["token"]}
+            different_center = {"Authorization":"Bearer "+sign_in(other_code,phone,"b"*64,"code-b").get_json()["token"]}
+            from PIL import Image
+            work_route="/ddsm/api/driver/work-day"
+            proof_route="/ddsm/api/driver/delivery-proof"
+            day="2026-12-24"
+            stop={"id":"phone-stop","waybill":"1234567890123","recipient":"고객","address":"충주시","status":"pending"}
+            work=dict(selected=1,rounds=[dict(no=1,stops=[stop])])
+            with patch("driver.delivery_today",return_value=day):
+                saved=client.put(work_route,headers=driver,json=dict(date=day,revision=0,day=work))
+                self.assertEqual(saved.status_code,200,saved.get_json())
+                image=io.BytesIO()
+                Image.new("RGB",(32,32),"red").save(image,format="JPEG")
+                image.seek(0)
+                completed=client.post(proof_route,headers=driver,data=dict(date=day,round="1",stop_id="phone-stop",revision="1",photo=(image,"proof.jpg")))
+                self.assertEqual(completed.status_code,200,completed.get_json())
+            query=dict(date=day,stop_id="phone-stop")
+            recovered=client.get(work_route,headers=same,query_string=dict(date=day)).get_json()
+            self.assertEqual(recovered["driver_phone"],phone)
+            self.assertEqual(recovered["revision"],2)
+            self.assertEqual(recovered["day"]["rounds"][0]["stops"][0]["status"],"done")
+            self.assertEqual(client.get(proof_route,headers=same,query_string=query).status_code,200)
+            for isolated in (different,different_center):
+                self.assertEqual(client.get(work_route,headers=isolated,query_string=dict(date=day)).get_json()["revision"],0)
+                self.assertEqual(client.get(proof_route,headers=isolated,query_string=query).status_code,404)
+            status_route="/ddsm/api/admin/delivery-status"
+            status=client.get(status_route,headers=admin,query_string=dict(date=day)).get_json()["rows"]
+            self.assertEqual(len(status),1)
+            self.assertTrue(status[0]["has_photo"])
+            self.assertEqual(status[0]["driver"],phone)
+            self.assertEqual(client.get(status_route,headers=other,query_string=dict(date=day)).get_json()["rows"],[])
+            self.assertEqual(client.get(status_route,headers=admin,query_string=dict(date="2026-12-23")).get_json()["rows"],[])
+            self.assertEqual(client.get(status_route,headers=driver,query_string=dict(date=day)).status_code,403)
+            renewed = client.post(base+"code",headers=admin,json={"phone":phone,"renew":True}).get_json()
             self.assertNotEqual(renewed["code"],code)
-            self.assertEqual(client.post(base+"code-login",json={"code":code}).status_code,403)
+            self.assertEqual(client.post(base+"code-login",json={"code":code,"phone":phone}).status_code,403)
             with patch("app.time.time", return_value=renewed["expires_at"]+1):
-                self.assertEqual(client.post(base+"code-login",json={"code":renewed["code"]}).status_code,403)
+                self.assertEqual(client.post(base+"code-login",json={"code":renewed["code"],"phone":phone}).status_code,403)
             wrong = "00000000" if renewed["code"] != "00000000" else "99999999"
             for _ in range(35):
-                result = client.post(base+"code-login",json={"code":wrong})
+                result = client.post(base+"code-login",json={"code":wrong,"phone":phone})
             self.assertEqual(result.status_code,429)
 
 

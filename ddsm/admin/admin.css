@@ -121,3 +121,16 @@
 .sms-template-help{color:#496D67;line-height:1.7}
 .sms-template-help code{font-family:inherit;font-weight:700;background:#E7F4EE;border-radius:4px;padding:1px 3px;white-space:nowrap}
 .sms-template-dialog .address-dialog-actions{flex-wrap:wrap}
+
+/* Date-scoped proof gallery. */
+.photos-link{display:inline-flex;align-items:center;min-height:40px;padding:8px 12px;border-radius:10px;text-decoration:none;background:#087F8C;color:#fff;font-size:13px;font-weight:800}
+.photos-view .photos-link{display:none}.photos-view .console-link{display:inline-flex}
+.photos-view #dashboard>section:not(#photoPanel):not(.toolbar),.photos-view #dashboard>.toolbar:first-child,.photos-view #importForm,.photos-view #importStatus{display:none!important}
+.photo-controls{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:13px}.photo-controls input[type=range]{width:100px;min-width:0;padding:0}
+.photo-grid{--photo-size:210px;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,var(--photo-size)),1fr));gap:12px;margin:12px 0}
+.photo-card{display:block;text-align:left;min-width:0;padding:0;overflow:hidden;border:1px solid var(--border,#dce4e1);background:var(--surface,#fff);border-radius:12px;cursor:zoom-in}
+.photo-card .photo-thumb{aspect-ratio:4/3;display:grid;place-items:center;background:#e8eceb;color:#52625f;overflow:hidden}
+.photo-card .photo-thumb img{display:block;width:100%;height:100%;object-fit:contain}.photo-card .photo-caption{display:grid;gap:3px;padding:10px;overflow-wrap:anywhere}.photo-caption small{font-size:12px;font-weight:500;color:#546560}
+#adminProofDialog{width:min(900px,calc(100vw - 24px));max-width:100%;box-sizing:border-box}
+.proof-zoom{display:flex;align-items:center;justify-content:center;gap:8px;margin:8px 0}.proof-viewport{overflow:auto;max-height:65vh;background:#e8eceb;border-radius:8px}.proof-viewport img{display:block;width:100%;max-width:none;max-height:none;object-fit:contain;margin:auto}.proof-viewport img[hidden]{display:none}
+#driverCodePhone{display:block;width:100%;margin:8px 0;box-sizing:border-box}
