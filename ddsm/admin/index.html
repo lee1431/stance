@@ -6,10 +6,10 @@
 <meta name="theme-color" content="#F8F7F4">
 <title>DDSM | 센터 관리콘솔</title>
 <link rel="icon" href="../favicon.svg?v=vehicle-20261118" type="image/svg+xml">
-<link rel="stylesheet" href="admin.css?v=16-gallery">
+<link rel="stylesheet" href="admin.css?v=17-address-photos">
 <script src="../naver-map.js?v=3-shared-sdk" defer></script>
 <script src="../address-utils.js?v=3-attached-units" defer></script>
-<script src="admin.js?v=30-gallery-phone" defer></script>
+<script src="admin.js?v=31-address-photos" defer></script>
 </head>
 <body>
 <div class="shell">
@@ -181,7 +181,8 @@
    <div id="liveDetailFields"></div><div class="address-dialog-actions"><button id="liveDetailPhoto" type="button" hidden>배송완료 사진 보기</button><button id="liveDetailReceipt" type="button" hidden>영수증 사진 보기</button><button id="liveDetailClose" type="button">닫기</button></div>
   </dialog>
   <dialog id="adminProofDialog" class="address-dialog" aria-labelledby="adminProofTitle">
-   <h2 id="adminProofTitle">배송 사진</h2><p id="adminProofInfo" role="status"></p>
+   <h2 id="adminProofTitle">주소별 배송 사진</h2><p id="adminProofAddress"></p>
+   <div id="proofStrip" class="proof-strip" role="group" aria-label="해당 주소의 사진 목록" hidden></div><p id="adminProofInfo" role="status"></p>
    <div class="proof-zoom"><button id="proofZoomOut" type="button" aria-label="사진 축소">−</button><output id="proofZoomLevel">100%</output><button id="proofZoomIn" type="button" aria-label="사진 확대">+</button><button id="proofZoomReset" type="button">원래 크기</button></div>
    <div id="proofViewport" class="proof-viewport"><img id="adminProofImage" alt="배송완료 사진" hidden></div>
    <div class="address-dialog-actions"><button id="adminProofClose" type="button">닫기</button><button id="adminProofDownload" type="button" disabled>다운로드</button></div>
