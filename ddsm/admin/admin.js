@@ -484,26 +484,73 @@
     if(!fitOnce&&markers.length){fitOnce=true;requestAnimationFrame(fit);}
   }
   let deliveryStatusSeq=0,adminProofSeq=0,adminProofUrl='',adminProofFile='',proofZoom=100;
+  let proofEntries=[],proofIndex=0,proofController=null,proofDay='';
   function setProofZoom(value){proofZoom=Math.max(50,Math.min(300,value));$('adminProofImage').style.width=proofZoom+'%';$('proofZoomLevel').textContent=proofZoom+'%';}
   function clearAdminProof(){
-    ++adminProofSeq;if(adminProofUrl)URL.revokeObjectURL(adminProofUrl);adminProofUrl='';
+    ++adminProofSeq;if(proofController)proofController.abort();proofController=null;
+    for(const entry of proofEntries)if(entry.url)URL.revokeObjectURL(entry.url);
+    proofEntries=[];adminProofUrl='';adminProofFile='';
+    $('proofStrip').replaceChildren();$('proofStrip').hidden=true;
     setProofZoom(100);$('proofViewport').scrollTop=0;$('proofViewport').scrollLeft=0;
     $('adminProofImage').hidden=true;$('adminProofImage').removeAttribute('src');$('adminProofDownload').disabled=true;
   }
+  function proofAddress(value){return String(value||'').normalize('NFC').trim().replace(/\s+/g,' ');}
+  function proofLabel(kind){return kind==='receipt'?'영수증':'배송 사진';}
+  function displayProof(index,resetZoom=true){
+    const entry=proofEntries[index];if(!entry)return;
+    proofIndex=index;adminProofUrl=entry.url||'';
+    adminProofFile='DDSM-'+proofDay+'-'+String(entry.row.user_id)+'-'+String(entry.row.stop_id).replace(/[^A-Za-z0-9_-]/g,'')+(entry.kind==='receipt'?'-receipt':'')+'.jpg';
+    if(resetZoom){setProofZoom(100);$('proofViewport').scrollTop=0;$('proofViewport').scrollLeft=0;}
+    const label=proofLabel(entry.kind);
+    for(let i=0;i<proofEntries.length;i++)proofEntries[i].button.setAttribute('aria-pressed',String(i===index));
+    $('adminProofImage').alt=label;
+    if(entry.url){$('adminProofImage').src=entry.url;$('adminProofImage').hidden=false;}
+    else{$('adminProofImage').removeAttribute('src');$('adminProofImage').hidden=true;}
+    $('adminProofDownload').disabled=!entry.url;
+    say('adminProofInfo',(entry.row.recipient||entry.row.waybill||'배송지')+' · '+label+' · '+(index+1)+' / '+proofEntries.length+'장'+(entry.error?' · '+entry.error:entry.url?'':' · 사진 조회 중…'));
+  }
   async function viewAdminProof(row,dayKey,kind='delivery'){
     const token=authToken;clearAdminProof();const seq=adminProofSeq;
-    say('adminProofTitle',kind==='receipt'?'영수증 사진':'배송 사진');$('adminProofImage').alt=kind==='receipt'?'영수증 사진':'배송 사진';
-    say('adminProofInfo',(row.recipient||row.waybill)+' · 사진 조회 중…');$('adminProofDialog').showModal();
-    try{
-      const query=new URLSearchParams({date:dayKey,user_id:String(row.user_id),stop_id:row.stop_id,kind});
-      const res=await fetch(API_BASE+'admin/delivery-proof?'+query,{credentials:'omit',cache:'no-store',headers:{Authorization:'Bearer '+token}});
-      if(!res.ok)throw Error((await res.json().catch(()=>null))?.error||'사진 조회 실패');
-      if(!/^image\/jpeg/i.test(res.headers.get('Content-Type')||''))throw Error('사진 응답 형식 오류');
-      const blob=await res.blob();if(seq!==adminProofSeq||token!==authToken)return;
-      adminProofUrl=URL.createObjectURL(blob);adminProofFile='DDSM-'+dayKey+'-'+String(row.stop_id).replace(/[^A-Za-z0-9_-]/g,'')+(kind==='receipt'?'-receipt':'')+'.jpg';
-      $('adminProofImage').src=adminProofUrl;$('adminProofImage').hidden=false;$('adminProofDownload').disabled=false;
-      say('adminProofInfo',row.recipient||row.waybill);
-    }catch(e){if(seq===adminProofSeq)say('adminProofInfo',e.message);}
+    proofDay=dayKey;proofController=new AbortController();const signal=proofController.signal;
+    const address=proofAddress(row.address);
+    const source=photosView&&dayKey===$('deliveryDate').value?galleryRows:dayKey===liveDate?liveRows:[];
+    const related=address?source.filter(r=>r.status==='done'&&proofAddress(r.address)===address):[];
+    // Include the clicked shipment first; only group exact, nonempty stored addresses on this date.
+    const seen=new Set();
+    for(const r of [row,...related]){
+      const key=String(r.user_id)+'|'+r.stop_id;if(seen.has(key))continue;seen.add(key);
+      for(const type of ['delivery','receipt']){
+        if(!(type==='delivery'?r.has_photo:r.has_receipt)&&!(r===row&&type===kind))continue;
+        proofEntries.push({row:r,kind:type,url:'',error:'',button:null});
+      }
+    }
+    say('adminProofTitle','주소별 배송 사진');
+    say('adminProofAddress',(address||'주소 미확인')+' · '+dayKey+' · '+proofEntries.length+'장');
+    const strip=$('proofStrip');strip.hidden=false;
+    const entries=proofEntries;
+    for(const [i,entry] of entries.entries()){
+      const button=liveElement('button','proof-choice');button.type='button';
+      const thumb=liveElement('span','proof-choice-thumb','조회 중…');
+      button.append(thumb,liveElement('strong','',proofLabel(entry.kind)),liveElement('small','',entry.row.recipient||entry.row.waybill||'배송지'),liveElement('small','',(entry.row.waybill||'')+' · '+(entry.row.driver||'')));
+      button.addEventListener('click',()=>displayProof(i));entry.button=button;entry.thumb=thumb;strip.append(button);
+    }
+    const initial=entries.findIndex(entry=>entry.row===row&&entry.kind===kind);
+    displayProof(Math.max(0,initial));
+    if(!$('adminProofDialog').open)$('adminProofDialog').showModal();
+    async function fetchProof(entry){
+      try{
+        const query=new URLSearchParams({date:dayKey,user_id:String(entry.row.user_id),stop_id:entry.row.stop_id,kind:entry.kind});
+        const res=await fetch(API_BASE+'admin/delivery-proof?'+query,{credentials:'omit',cache:'no-store',headers:{Authorization:'Bearer '+token},signal});
+        if(!res.ok)throw Error((await res.json().catch(()=>null))?.error||'사진 조회 실패');
+        if(!/^image\/jpeg/i.test(res.headers.get('Content-Type')||''))throw Error('사진 응답 형식 오류');
+        const blob=await res.blob();if(seq!==adminProofSeq||token!==authToken||signal.aborted)return;
+        entry.url=URL.createObjectURL(blob);const img=document.createElement('img');img.alt=proofLabel(entry.kind);img.src=entry.url;entry.thumb.replaceChildren(img);
+      }catch(e){if(seq!==adminProofSeq||signal.aborted)return;entry.error=e.message;entry.thumb.textContent='조회 실패';}
+      if(seq===adminProofSeq&&entries[proofIndex]===entry)displayProof(proofIndex,false);
+    }
+    // Fetch the selected image first, then the remaining images in bounded batches.
+    const ordered=[entries[Math.max(0,initial)],...entries.filter((_,i)=>i!==Math.max(0,initial))];
+    for(let i=0;i<ordered.length;i+=4){if(signal.aborted||seq!==adminProofSeq)return;await Promise.all(ordered.slice(i,i+4).map(fetchProof));}
   }
   let liveRows=[],liveDate='',liveDriver='',liveFilter='all',liveBusy=false,liveMap=null,liveMapSdk=null,livePins=[],liveMapSeq=0,liveFitKey='',liveDetailSeq=0;
   const liveView=new URLSearchParams(location.search).get('view')==='live';
@@ -524,7 +571,7 @@
     try{
       const result=await get('admin/delivery-status?date='+encodeURIComponent(dayKey));
       if(seq!==gallerySeq||token!==authToken||dayKey!==$('deliveryDate').value)return;
-      galleryRows=(result.rows||[]).filter(r=>r.status==='done'&&r.has_photo).sort((a,b)=>String(b.completed_at||'').localeCompare(String(a.completed_at||'')));
+      galleryRows=(result.rows||[]).filter(r=>r.status==='done'&&(r.has_photo||r.has_receipt)).sort((a,b)=>String(b.completed_at||'').localeCompare(String(a.completed_at||'')));
       const picker=$('photoDriver'),previous=picker.value;picker.replaceChildren(new Option('전체 기사',''));
       const drivers=new Map(galleryRows.map(r=>[String(r.user_id),r.driver]));
       for(const [id,name] of drivers)picker.add(new Option(name||('기사 '+id),id));
@@ -540,23 +587,25 @@
     const signal=galleryController.signal;
     const page=rows.slice(galleryOffset,galleryOffset+18);galleryOffset+=page.length;
     $('morePhotos').hidden=true;
-    say('photoStatus',dayKey+' · 완료 사진 '+rows.length+'장'+(rows.length?' · '+galleryOffset+'장 표시':' (사진 없음)'));
+    say('photoStatus',dayKey+' · 사진 기록 '+rows.length+'건'+(rows.length?' · '+galleryOffset+'건 표시':' (사진 없음)'));
     const tasks=page.map(row=>{
       const button=liveElement('button','photo-card');button.type='button';
       const thumb=liveElement('div','photo-thumb','사진 불러오는 중…');
       const caption=liveElement('span','photo-caption');
       caption.append(liveElement('strong','',row.recipient||row.waybill||'배송 사진'),liveElement('small','',row.driver+' · '+row.round+'회차 · '+(row.waybill||'')),liveElement('small','',row.completed_at||''));
-      button.append(thumb,caption);button.addEventListener('click',()=>void viewAdminProof(row,dayKey));
+      if(row.has_receipt)caption.append(liveElement('small','receipt-indicator','영수증 있음'));
+      const kind=row.has_photo?'delivery':'receipt';
+      button.append(thumb,caption);button.addEventListener('click',()=>void viewAdminProof(row,dayKey,kind));
       $('photoGrid').append(button);
       return async()=>{
         try{
-          const query=new URLSearchParams({date:dayKey,user_id:String(row.user_id),stop_id:row.stop_id,kind:'delivery'});
+          const query=new URLSearchParams({date:dayKey,user_id:String(row.user_id),stop_id:row.stop_id,kind});
           const res=await fetch(API_BASE+'admin/delivery-proof?'+query,{credentials:'omit',cache:'no-store',headers:{Authorization:'Bearer '+token},signal});
           if(!res.ok||!/^image\/jpeg/i.test(res.headers.get('Content-Type')||''))throw Error('사진 조회 실패');
           const blob=await res.blob();
           if(seq!==gallerySeq||token!==authToken||signal.aborted)return;
           const url=URL.createObjectURL(blob);galleryUrls.push(url);
-          const img=document.createElement('img');img.alt=(row.recipient||row.waybill)+' 배송 완료 사진';img.src=url;thumb.replaceChildren(img);
+          const img=document.createElement('img');img.alt=(row.recipient||row.waybill)+' '+proofLabel(kind);img.src=url;thumb.replaceChildren(img);
         }catch(e){if(seq===gallerySeq&&!signal.aborted)thumb.textContent='사진 조회 실패 · 눌러 다시 확인';}
       };
     });

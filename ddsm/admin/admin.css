@@ -134,3 +134,16 @@
 #adminProofDialog{width:min(900px,calc(100vw - 24px));max-width:100%;box-sizing:border-box}
 .proof-zoom{display:flex;align-items:center;justify-content:center;gap:8px;margin:8px 0}.proof-viewport{overflow:auto;max-height:65vh;background:#e8eceb;border-radius:8px}.proof-viewport img{display:block;width:100%;max-width:none;max-height:none;object-fit:contain;margin:auto}.proof-viewport img[hidden]{display:none}
 #driverCodePhone{display:block;width:100%;margin:8px 0;box-sizing:border-box}
+
+
+/* All proofs for the selected delivery address, with an individually zoomable preview. */
+#adminProofAddress{margin-top:4px;color:var(--muted,#546560)}
+.proof-strip{display:flex;gap:8px;overflow-x:auto;padding:8px 2px;margin:6px 0}
+.proof-strip[hidden]{display:none}
+.proof-choice{flex:0 0 128px;min-width:0;display:grid;gap:4px;text-align:left;padding:5px;align-content:start;overflow-wrap:anywhere}
+.proof-choice[aria-pressed="true"]{border:2px solid #1677d2;background:#edf6ff;padding:4px}
+.proof-choice-thumb{display:grid;place-items:center;overflow:hidden;background:#e8eceb;border-radius:6px;aspect-ratio:4/3;font-size:12px;color:#546560}
+.proof-choice-thumb img{width:100%;height:100%;object-fit:contain;display:block}
+.proof-choice strong,.proof-choice small{font-size:12px;line-height:1.3}
+.photo-caption .receipt-indicator{color:#176b44;font-weight:700}
+#adminProofDialog .proof-viewport{max-height:50vh}
