@@ -624,6 +624,11 @@ def initialize(db):
             uploaded_by INTEGER NOT NULL,
             created_at TEXT DEFAULT CURRENT_TIMESTAMP
         );
+        CREATE INDEX IF NOT EXISTS idx_import_batches_date ON import_batches(delivery_date,id);
+        CREATE TABLE IF NOT EXISTS import_originals (
+            import_id INTEGER PRIMARY KEY REFERENCES import_batches(id) ON DELETE CASCADE,
+            content BLOB NOT NULL CHECK(length(content) BETWEEN 1 AND 8388608)
+        );
         CREATE TABLE IF NOT EXISTS ddsm_payment_settings (
             id INTEGER PRIMARY KEY CHECK(id=1),
             bank TEXT NOT NULL,
@@ -890,6 +895,13 @@ def install_admin(app, connect, authenticated_user, throttled, token_digest):
                 """SELECT filename, created_at FROM import_batches
                    WHERE delivery_date=? ORDER BY id DESC LIMIT 1""", (target,)
             ).fetchone()
+            imports = db.execute(
+                """SELECT b.id,b.filename,b.total_rows,b.created_at,
+                          length(o.content) AS size_bytes,
+                          (o.import_id IS NOT NULL) AS has_original
+                   FROM import_batches b LEFT JOIN import_originals o ON o.import_id=b.id
+                   WHERE b.delivery_date=? ORDER BY b.id DESC""", (target,)
+            ).fetchall()
         output, headers = [], ["수취인명", "주소", "착불유무", "연락처"]
         for row in rows:
             obj = dict(row)
@@ -909,8 +921,32 @@ def install_admin(app, connect, authenticated_user, throttled, token_digest):
             ok=True, date=target, total=len(output),
             located=sum(bool(r["located"]) for r in output),
             unlocated=sum(not r["located"] for r in output),
-            columns=headers, rows=output, last_import=dict(latest) if latest else None
+            columns=headers, rows=output, last_import=dict(latest) if latest else None,
+            imports=[{**dict(item), "has_original": bool(item["has_original"])} for item in imports]
         )
+
+    @app.get("/ddsm/api/admin/imports/<int:batch_id>/download")
+    def admin_import_download(batch_id):
+        denied = protected()
+        if denied:
+            return denied
+        if not 0 < batch_id <= 9223372036854775807:
+            return jsonify(ok=False, error="업로드 기록이 없습니다."), 404
+        with closing(connect()) as db:
+            row = db.execute(
+                """SELECT b.filename,o.content FROM import_batches b
+                   JOIN import_originals o ON o.import_id=b.id WHERE b.id=?""",
+                (batch_id,)
+            ).fetchone()
+        if not row:
+            return jsonify(ok=False, error="보관된 원본 파일이 없습니다."), 404
+        response = send_file(
+            io.BytesIO(row["content"]), mimetype="application/octet-stream",
+            as_attachment=True, download_name=row["filename"], conditional=False,
+            etag=False, max_age=0
+        )
+        response.headers["Cache-Control"] = "private, no-store"
+        return response
 
     @app.post("/ddsm/api/admin/import")
     def admin_import():
@@ -924,6 +960,7 @@ def install_admin(app, connect, authenticated_user, throttled, token_digest):
         if not upload or not upload.filename:
             return jsonify(ok=False, error="원본 엑셀 파일을 선택하세요."), 400
         filename = upload.filename.rsplit("/", 1)[-1].rsplit("\\", 1)[-1][:160]
+        filename = re.sub(r"[\x00-\x1f\x7f]", "_", filename)
         try:
             blob = upload.stream.read(MAX_FILE_BYTES + 1)
             if len(blob) > MAX_FILE_BYTES:
@@ -940,6 +977,8 @@ def install_admin(app, connect, authenticated_user, throttled, token_digest):
                 """INSERT INTO import_batches (delivery_date, filename, total_rows, uploaded_by)
                    VALUES (?, ?, ?, ?)""", (target, filename, len(parsed), auth())
             ).lastrowid
+            # Keep the uploaded bytes verbatim, in the same transaction as its parsed rows.
+            db.execute("INSERT INTO import_originals(import_id,content) VALUES (?,?)", (batch, blob))
             for item in parsed:
                 std = item["standard"]
                 raw = json.dumps(item["raw"], ensure_ascii=False, separators=(",", ":"))
@@ -1008,7 +1047,8 @@ def install_admin(app, connect, authenticated_user, throttled, token_digest):
                 else:
                     added += 1
             db.commit()
-        return jsonify(ok=True, date=target, imported=len(parsed), added=added, updated=updated)
+        return jsonify(ok=True, date=target, imported=len(parsed), added=added, updated=updated,
+                       original_saved=True, import_id=batch)
 
     @app.get("/ddsm/api/admin/business-master")
     def admin_business_master():

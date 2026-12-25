@@ -660,6 +660,94 @@ class DDSMApiTest(unittest.TestCase):
             self.assertEqual(query(driver_b,"stop3").get_json(),{"ok":True,"account":None,"cod_amount":None,"recipient_phone":"","templates":templates_b})
             self.assertEqual(query(admin_a,"stop3").status_code,403)
 
+    def test_center_original_upload_archive(self):
+        import json
+        import sqlite3
+        from app import create_app
+        from openpyxl import Workbook
+
+        with tempfile.TemporaryDirectory(prefix="ddsm-originals-") as folder:
+            db_path = Path(folder) / "archive.sqlite"
+            config = {
+                "DDSM_DB_PATH": str(db_path),
+                "DDSM_CENTERS_JSON": json.dumps({
+                    "archive-a": {"name": "A", "invite": "a"*64,
+                                  "admin_password_hash": generate_password_hash("archive-test", method="scrypt")},
+                    "archive-b": {"name": "B", "invite": "b"*64},
+                }),
+                "DDSM_ADMIN_ACCESS_KEY": "k"*64,
+                "DDSM_ENABLE_LEGACY_AUTH": "0",
+            }
+            with patch.dict(os.environ, config):
+                create_app()
+                # Simulate an existing center DB whose import batches predate file retention.
+                with sqlite3.connect(str(Path(folder) / "archive.sqlite.centers" / "archive-a.sqlite")) as db:
+                    db.execute("DROP TABLE import_originals")
+                    old_id = db.execute(
+                        "INSERT INTO import_batches(delivery_date,filename,total_rows,uploaded_by) VALUES (?,?,?,?)",
+                        ("2026-12-25", "old.xls", 1, 1)
+                    ).lastrowid
+                client = create_app().test_client()
+                base = "/ddsm/api/"
+                login = client.post(base+"connection/admin-login", json={"center":"archive-a", "password":"archive-test"})
+                self.assertEqual(login.status_code, 200)
+                admin = {"Authorization":"Bearer "+login.get_json()["token"]}
+                other = {"Authorization":"Bearer a_archive-b_"+"k"*64}
+                device = client.post(base+"connection/driver", json={"center":"archive-a","invite":"a"*64,"device":"d"*64})
+                self.assertEqual(device.status_code,200)
+                driver = {"Authorization":"Bearer "+device.get_json()["token"]}
+                day = "2026-12-25"
+                name = "배달25.xlsx"
+                def workbook(phone):
+                    wb = Workbook()
+                    ws = wb.active
+                    ws.append(["운송장번호", "수취인", "주소", "수화주 전화", "수화주 전화"])
+                    ws.append(["1234567890123", "테스트", "테스트주소", "", phone])
+                    wb.create_sheet("숨김").sheet_state = "hidden"
+                    out = io.BytesIO()
+                    wb.save(out)
+                    wb.close()
+                    return out.getvalue()
+                first = workbook("01011112222")
+                second = workbook("01033334444")
+                def upload(data):
+                    return client.post(base+"admin/import", headers=admin,
+                                       data={"date":day, "file":(io.BytesIO(data),name)})
+                ids = []
+                for raw in (first, second):
+                    result = upload(raw)
+                    self.assertEqual(result.status_code,200,result.get_json())
+                    self.assertTrue(result.get_json()["original_saved"])
+                    ids.append(result.get_json()["import_id"])
+                self.assertNotEqual(ids[0],ids[1])
+                self.assertEqual(upload(b"invalid XLSX").status_code,400)
+                def history(headers, date=day):
+                    return client.get(base+"admin/deliveries",headers=headers,query_string={"date":date}).get_json()
+                info = history(admin)
+                self.assertEqual(info["total"],1)
+                self.assertEqual(info["rows"][0]["recipient_phone"],"01033334444")
+                self.assertEqual([item["id"] for item in info["imports"]], [ids[1],ids[0],old_id])
+                self.assertEqual([item["has_original"] for item in info["imports"]], [True,True,False])
+                self.assertEqual([item["size_bytes"] for item in info["imports"]], [len(second),len(first),None])
+                self.assertEqual(history(other)["imports"],[])
+                self.assertEqual(history(admin,"2026-12-24")["imports"],[])
+                self.assertEqual(client.get(base+"admin/deliveries",headers=driver,query_string={"date":day}).status_code,403)
+                def download(batch, headers=None):
+                    return client.get(base+f"admin/imports/{batch}/download",headers=headers or {})
+                for ident, raw in zip(ids, (first, second)):
+                    result = download(ident,admin)
+                    self.assertEqual(result.status_code,200)
+                    self.assertEqual(result.data,raw)
+                    self.assertIn("attachment", result.headers["Content-Disposition"])
+                    self.assertIn("filename*=UTF-8",result.headers["Content-Disposition"])
+                    self.assertIn("no-store", result.headers["Cache-Control"])
+                    self.assertEqual(download(ident).status_code,401)
+                    self.assertEqual(download(ident,driver).status_code,403)
+                    self.assertEqual(download(ident,other).status_code,404)
+                self.assertEqual(download(old_id,admin).status_code,404)
+                client = create_app().test_client()
+                self.assertEqual(download(ids[0],admin).data,first)
+
     def test_import_recipient_phone_precedence_and_second_number(self):
         from admin import parse_grid
         rows = parse_grid("연락처", iter([

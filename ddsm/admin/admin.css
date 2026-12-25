@@ -171,3 +171,9 @@ body:not(.upload-view) #unlocatedPanel,body:not(.upload-view) #locationEditor{di
 .settings-arrow{position:absolute;right:18px;top:50%;transform:translateY(-50%);font-size:25px;color:#087F8C}
 #settingsPanel #driverCodeStatus{font-size:13px;color:#55716B;margin:0}
 @media(max-width:640px){.admin-nav{gap:3px;padding:4px}.admin-nav a{font-size:13px;min-height:46px;padding:7px 3px}.subnav{gap:5px}.subnav a{font-size:12px;padding:8px 10px;min-height:38px}.overview-stats{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.overview-stats>div{padding:12px}.home-shortcuts,.settings-grid{grid-template-columns:1fr;gap:8px}.home-shortcuts a,.settings-item{min-height:78px}}
+
+/* Date-specific original upload archive. Keep the map and other four-menu views unchanged. */
+.import-history-panel .table-scroll{max-height:260px;margin-top:10px}
+.import-history-panel td:first-child{font-weight:750}
+.import-history-panel th:nth-child(5),.import-history-panel td:nth-child(5){white-space:nowrap}
+.import-history-panel .unarchived-original{color:#72857F}

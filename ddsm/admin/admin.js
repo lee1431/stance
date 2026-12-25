@@ -780,6 +780,70 @@
     }catch(e){if(seq===deliveryStatusSeq){if(e.status===401||e.status===403){liveRows=[];if(liveView)renderLive();++liveDetailSeq;$('liveDetailDialog').close();$('adminProofDialog').close();}say('deliveryStatusInfo','배송현황 조회 실패: '+e.message);if(homeView){renderHomeOverview(false);say('homeStatus','배송현황 조회 실패: '+e.message);}}}
     finally{if(seq===deliveryStatusSeq)liveBusy=false;}
   }
+  function clearImportHistory(message){
+    $('importHistoryBody').replaceChildren();
+    $('importHistoryTable').hidden=true;
+    say('importHistoryStatus',message);
+  }
+  function formatImportSize(bytes){
+    if(!Number.isFinite(bytes)||bytes<1)return '—';
+    if(bytes<1024)return bytes+' B';
+    if(bytes<1024*1024)return (bytes/1024).toFixed(1)+' KB';
+    return (bytes/(1024*1024)).toFixed(2)+' MB';
+  }
+  function formatImportTime(value){
+    // SQLite CURRENT_TIMESTAMP is UTC. Display it in the local timezone.
+    const time=new Date(String(value||'').replace(' ','T')+'Z');
+    return Number.isNaN(time.getTime())?'—':time.toLocaleString('ko-KR');
+  }
+  async function downloadImportOriginal(item,button){
+    const token=authToken,date=$('deliveryDate').value;
+    if(!token)return;
+    button.disabled=true;button.textContent='다운로드 중…';
+    try{
+      const response=await fetch(API_BASE+'admin/imports/'+encodeURIComponent(item.id)+'/download',{
+        headers:{Authorization:'Bearer '+token},credentials:'omit',cache:'no-store'
+      });
+      if(!response.ok){
+        const error=await response.json().catch(()=>null);
+        throw Error(error?.error||'원본 다운로드 실패 ('+response.status+')');
+      }
+      const blob=await response.blob();
+      if(token!==authToken||date!==$('deliveryDate').value)return;
+      if(blob.size!==item.size_bytes)throw Error('파일 크기가 일치하지 않습니다. 다시 시도하세요.');
+      const url=URL.createObjectURL(blob);
+      try{
+        const a=document.createElement('a');
+        a.href=url;a.download=item.filename;
+        document.body.append(a);a.click();a.remove();
+      }finally{setTimeout(()=>URL.revokeObjectURL(url),60000);}
+      say('importHistoryStatus',item.filename+' · 원본 다운로드 요청 완료');
+    }catch(e){
+      if(token===authToken&&date===$('deliveryDate').value)say('importHistoryStatus','다운로드 실패: '+e.message);
+    }finally{button.disabled=false;button.textContent='원본 다운로드';}
+  }
+  function renderImportHistory(info){
+    clearImportHistory('해당 날짜의 업로드 기록이 없습니다.');
+    if(!Array.isArray(info.imports)){
+      say('importHistoryStatus','원본 보관 기능은 서버 업데이트 후 사용할 수 있습니다.');return;
+    }
+    if(!info.imports.length)return;
+    const tbody=$('importHistoryBody');
+    for(const item of info.imports){
+      const tr=document.createElement('tr'),action=document.createElement('td');
+      tr.append(textCell(item.filename),textCell(formatImportTime(item.created_at)),
+        textCell(item.total_rows+'건'),textCell(formatImportSize(item.size_bytes)));
+      if(item.has_original){
+        const button=document.createElement('button');button.type='button';button.className='row-edit';
+        button.textContent='원본 다운로드';
+        button.addEventListener('click',()=>void downloadImportOriginal(item,button));
+        action.append(button);
+      }else{action.textContent='원본 미보관';action.className='unarchived-original';}
+      tr.append(action);tbody.append(tr);
+    }
+    $('importHistoryTable').hidden=false;
+    say('importHistoryStatus','업로드 '+info.imports.length+'회 · 원본 '+info.imports.filter(item=>item.has_original).length+'개 보관');
+  }
   async function loadDay() {
     if(photosView){await loadPhotos();return;}
     if(customersView){await loadRecurring();return;}
@@ -789,6 +853,7 @@
     const date=$('deliveryDate').value;
     const token=++updateSeq;
     say('importStatus','당일 원본 데이터 조회 중…');
+    clearImportHistory('업로드 이력 조회 중…');
     try {
       const info=await get('admin/deliveries?date='+encodeURIComponent(date));
       if(token!==updateSeq)return;
@@ -798,6 +863,7 @@
       say('mapCount',String(info.located));
       say('missingCount',String(info.unlocated));
       say('lastImport',info.last_import?.filename||'—');
+      renderImportHistory(info);
       say('importStatus',date+' · 원본 '+info.total+'건 · 위치 미확인 '+info.unlocated+'건');
       fitOnce=false;
       selected=null;
@@ -808,7 +874,7 @@
       if(token!==updateSeq)return;
       // Use a bounded number of address queries; avoids unexpectedly exhausting map quota.
       if(rows.length&&rows.some(x=>!x.located&&(x.registry_address||x.source_address))) autoGeocode(60);
-    } catch(e){if(token===updateSeq)say('importStatus','조회 실패: '+e.message);}
+    } catch(e){if(token===updateSeq){say('importStatus','조회 실패: '+e.message);clearImportHistory('업로드 이력 조회 실패: '+e.message);}}
   }
   async function importExcel(event) {
     event.preventDefault();
@@ -823,7 +889,7 @@
       const result=await post('admin/import',body);
       geocodeTried.clear();
       await loadDay();
-      say('importStatus',file.name+' · '+result.imported+'행 반영 · 신규 '+result.added+'건 / 갱신 '+result.updated+'건');
+      say('importStatus',file.name+' · '+result.imported+'행 반영 · 신규 '+result.added+'건 / 갱신 '+result.updated+'건'+(result.original_saved?' · 원본 보관 완료':' · 원본 미보관 (서버 업데이트 필요)'));
     }catch(e){say('importStatus','업로드 실패: '+e.message);}
     finally{button.disabled=false;}
   }
@@ -1119,6 +1185,8 @@
     say('totalCount',String(response.total));
     say('mapCount',String(response.located));
     say('missingCount',String(response.unlocated));
+    say('lastImport',response.last_import?.filename||'—');
+    renderImportHistory(response);
     const scroll=$('rawTable').parentElement,top=scroll.scrollTop,left=scroll.scrollLeft;
     renderTable();renderUnlocated();drawMap();
     scroll.scrollTop=top;scroll.scrollLeft=left;

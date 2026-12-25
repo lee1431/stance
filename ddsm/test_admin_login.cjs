@@ -8,6 +8,7 @@ let w=dom.window;const $=id=>w.document.getElementById(id);
 let oldApi=true,requests=[],token='s_a_'+'k'.repeat(64);
 let recurring={id:1,recipient_name:'고객A',phone:'',address:'충주시 문화동',lat:null,lng:null},updates=0;
 let deliveries=[],coordinateWrites=0,lookups=0,statusRows=[];
+let imports=null,downloaded=[];
 class LatLng{constructor(lat,lng){this.a=lat;this.b=lng;}lat(){return this.a;}lng(){return this.b;}}
 class MapMock{constructor(){}setCenter(){}setZoom(){}fitBounds(){}}
 class MarkerMock{constructor(o){this.position=o.position;}getPosition(){return this.position;}setMap(){}}
@@ -37,7 +38,9 @@ w.fetch=async(url,opts)=>{
  if(endpoint==='admin/me')return result(true,200,{ok:true,admin:true});
  if(endpoint.startsWith('admin/delivery-status?'))return result(true,200,{ok:true,rows:statusRows});
  if(endpoint==='connection/code'){assert.equal(JSON.parse(opts.body).phone,'01012345678');return result(true,200,{ok:true,center:'a',code:'12345678',expires_at:Date.now()/1000+600});}
- if(endpoint.startsWith('admin/deliveries?'))return result(true,200,{ok:true,total:deliveries.length,located:deliveries.filter(x=>x.located).length,unlocated:deliveries.filter(x=>!x.located).length,rows:deliveries.map(x=>({...x})),columns:[]});
+ if(endpoint.startsWith('admin/deliveries?'))return result(true,200,{ok:true,total:deliveries.length,located:deliveries.filter(x=>x.located).length,unlocated:deliveries.filter(x=>!x.located).length,rows:deliveries.map(x=>({...x})),columns:[],
+   ...(imports===null?{}:{imports:new URL(url).searchParams.get('date')==='2026-12-23'?imports:[]})});
+ if(endpoint==='admin/imports/2/download')return {ok:true,status:200,blob:async()=>new w.Blob(['raw'])};
  if(endpoint.startsWith('admin/deliveries/')&&endpoint.endsWith('/location')){
    const id=Number(endpoint.split('/')[2]),row=deliveries.find(x=>x.id===id),body=JSON.parse(opts.body);
    if(body.address){row.registry_address=body.address;row.destination_id=id;
@@ -136,6 +139,26 @@ async function switchPage(view,group){
  $('deliveryDate').value='2026-12-23';$('deliveryDate').dispatchEvent(new w.Event('change'));await tick();
  await switchPage('upload','upload');
  assert.equal($('deliveryDate').value,'2026-12-23');assert.equal($('importForm').hidden,false);assert.equal($('uploadMapPanel').hidden,false);assert.equal($('uploadListPanel').hidden,false);assert.equal($('customersPanel').hidden,true);assert.equal($('livePanel').hidden,true);
+ assert.equal($('importHistoryPanel').hidden,false);
+ assert.match($('importHistoryStatus').textContent,/서버 업데이트/);
+ imports=[{id:2,filename:'배달23.XLS',created_at:'2026-12-23 06:00:00',total_rows:1,size_bytes:3,has_original:true},
+          {id:1,filename:'이전.XLS',created_at:'2026-12-23 05:00:00',total_rows:1,size_bytes:null,has_original:false}];
+ w.URL.createObjectURL=()=> 'blob:original';
+ w.URL.revokeObjectURL=()=>{};
+ w.HTMLAnchorElement.prototype.click=function(){downloaded.push({url:this.href,name:this.download});};
+ $('refreshBtn').click();await tick();await tick();
+ assert.equal($('importHistoryTable').hidden,false);
+ assert.equal($('importHistoryBody').children.length,2);
+ assert.equal($('importHistoryBody').querySelectorAll('button').length,1);
+ assert.match($('importHistoryBody').textContent,/원본 미보관/);
+ $('importHistoryBody').querySelector('button').click();await tick();
+ assert.deepEqual(downloaded,[{url:'blob:original',name:'배달23.XLS'}]);
+ assert.ok(requests.some(x=>x.endpoint==='admin/imports/2/download'&&x.auth==='Bearer '+token));
+ $('deliveryDate').value='2026-12-24';$('deliveryDate').dispatchEvent(new w.Event('change'));await tick();
+ assert.equal($('importHistoryTable').hidden,true);
+ assert.equal($('importHistoryBody').children.length,0);
+ $('deliveryDate').value='2026-12-23';$('deliveryDate').dispatchEvent(new w.Event('change'));await tick();
+ assert.equal($('importHistoryBody').children.length,2);
  w.DDSM_NaverMap={loadSdk:async()=>sdk};
  w.DDSM_Address={resolve:async(_sdk,addresses)=>{lookups++;return addresses[0].includes('금봉로')?{lat:36.99,lng:127.92,verified:true}:{lat:36.98,lng:127.91,verified:false};}};
  deliveries=[1,2,3].map(id=>({id,business_name:'테스트 '+id,waybill:String(id),source_address:'',registry_address:'',destination_id:null,lat:null,lng:null,located:false,name_only:true}));
@@ -164,6 +187,7 @@ async function switchPage(view,group){
  statusRows=[statusRow(1,1,'done'),statusRow(2,1,'pending'),statusRow(3,2,'done')];
  const homeStart=requests.length;
  await switchPage('','home');
+ assert.equal($('importHistoryPanel').hidden,true);
  assert.equal($('homePanel').hidden,false);assert.equal($('uploadMapPanel').hidden,true);assert.equal($('importForm').hidden,true);assert.equal($('livePanel').hidden,true);
  assert.equal($('homeTotal').textContent,'3');assert.equal($('homeDone').textContent,'2');assert.equal($('homePending').textContent,'1');assert.equal($('homeRate').textContent,'67%');
  assert.equal($('homeDrivers').children.length,2);assert.equal($('homeProgress').value,67);

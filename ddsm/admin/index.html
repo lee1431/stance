@@ -6,10 +6,10 @@
 <meta name="theme-color" content="#F8F7F4">
 <title>DDSM | 센터 관리콘솔</title>
 <link rel="icon" href="../favicon.svg?v=vehicle-20261118" type="image/svg+xml">
-<link rel="stylesheet" href="admin.css?v=20-photo-search">
+<link rel="stylesheet" href="admin.css?v=21-import-originals">
 <script src="../naver-map.js?v=3-shared-sdk" defer></script>
 <script src="../address-utils.js?v=3-attached-units" defer></script>
-<script src="admin.js?v=34-photo-search" defer></script>
+<script src="admin.js?v=35-import-originals" defer></script>
 </head>
 <body>
 <div class="shell">
@@ -91,6 +91,13 @@
    <div><strong id="mapCount">0</strong><span>지도 표시</span></div>
    <div><strong id="missingCount">0</strong><span>위치 미확인</span></div>
    <div><strong id="lastImport">—</strong><span>최근 업로드</span></div>
+  </section>
+  <section class="data-panel import-history-panel" id="importHistoryPanel" data-admin-page="upload" hidden>
+   <div class="section-head"><div><h2>원본 엑셀 보관함</h2><p id="importHistoryStatus" role="status">조회 날짜를 선택하세요.</p></div></div>
+   <div class="table-scroll" id="importHistoryTable" hidden><table>
+    <thead><tr><th>파일명</th><th>업로드 시각</th><th>배송 건수</th><th>파일 크기</th><th>원본 파일</th></tr></thead>
+    <tbody id="importHistoryBody"></tbody>
+   </table></div>
   </section>
   <section class="data-panel" id="livePanel" data-admin-page="live" hidden>
     <div class="section-head"><div><h2>기사별 배송현황 LIVE</h2><p>기사 선택 · 회차별 순번 · 배송 상세 · 완료 사진 · 1분마다 자동 갱신</p></div><div class="map-actions"><button id="refreshDeliveryStatus" type="button">새로고침</button></div></div>
