@@ -14,7 +14,7 @@
   <script src="waybill.js?v=2-normalized" defer></script>
   <script src="center-link.js?v=4-phone" defer></script>
   <script src="android-native.js?v=5-native-photo" defer></script>
-  <script src="app.js?v=69-driver-phone" defer></script>
+  <script src="app.js?v=70-ledger-frequent" defer></script>
   <script src="theme.js?v=1" defer></script>
   <script src="motion.js?v=1" defer></script>
 </head>
@@ -155,10 +155,10 @@
           <div class="ledger-tools">
             <label class="sr-only" for="ledgerSearch">업체 검색</label><input id="ledgerSearch" type="search" placeholder="업체명 검색">
             <div class="ledger-segments" id="ledgerCompanyFilters" aria-label="업체 분류">
-              <button type="button" data-ledger-filter="all" aria-pressed="true">전체 업체</button><button type="button" data-ledger-filter="unpaid" aria-pressed="false">미수 업체</button><button type="button" data-ledger-filter="paid" aria-pressed="false">미수 없음</button>
+              <button type="button" data-ledger-filter="all" aria-pressed="true">전체 업체</button><button type="button" data-ledger-filter="unpaid" aria-pressed="false">미수 업체</button><button type="button" data-ledger-filter="frequent" aria-pressed="false">자주 가는 업체</button>
             </div>
           </div>
-          <div class="ledger-section-head"><h3 id="ledgerCompanyCount">최근 3개월 업체</h3><span>미수금 높은 순</span></div>
+          <div class="ledger-section-head"><h3 id="ledgerCompanyCount">최근 3개월 업체</h3><span id="ledgerCompanySort">미수금 높은 순</span></div>
           <div id="ledgerCompanyList" class="ledger-company-list"></div>
           <button id="ledgerOlderToggle" type="button" class="secondary-action ledger-older-toggle" aria-pressed="false">이전·미기록 업체 보기</button>
           <details class="ledger-add-company"><summary>＋ 업체 등록</summary><form id="ledgerCompanyForm"><label class="input-label" for="ledgerCompanyName">업체명</label><input id="ledgerCompanyName" maxlength="100" required placeholder="업체명"><button class="secondary-action full-width" type="submit">업체 추가</button></form></details>

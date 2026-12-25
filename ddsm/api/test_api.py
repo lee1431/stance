@@ -335,6 +335,64 @@ class DDSMApiTest(unittest.TestCase):
             self.assertEqual(view("2026-12-16",headers=b)["record_dates"],[{"date":"2026-12-10","count":1}])
             self.assertEqual(view("2026-12-16",recent,headers=b)["record_dates"],[])
 
+    def test_frequent_cod_companies(self):
+        import json
+        from app import create_app
+        config = {"DDSM_CENTERS_JSON": json.dumps({"frequent-a":{"name":"A","invite":"a"*64}}),
+                  "DDSM_ADMIN_ACCESS_KEY":"k"*64,"DDSM_ENABLE_LEGACY_AUTH":"0"}
+        with patch.dict(os.environ, config):
+            client = create_app().test_client()
+            base = "/ddsm/api/"
+            url = base+"driver/ledger"
+            admin = {"Authorization":"Bearer a_frequent-a_"+"k"*64}
+            def device(key):
+                r = client.post(base+"connection/driver",json={"center":"frequent-a","invite":"a"*64,"device":key*64})
+                self.assertEqual(r.status_code,200,r.get_json())
+                return {"Authorization":"Bearer "+r.get_json()["token"]}
+            a,b = device("x"),device("y")
+            # Same initials only at a close delivery point, plus legal-name normalization.
+            for i, day in enumerate(("2026-09-26","2026-11-01","2026-12-01","2026-12-03","2026-12-10")):
+                first_name = ["대한정밀산업","대현정밀산업","㈜대한정밀산업","대한정밀산업","대한정밀산업"][i]
+                manifest = [(first_name,"충주시 공단로 10","착불",36.99,127.92,"done"),
+                            (first_name,"충주시 공단로 10","착불",36.99,127.92,"done"),
+                            ("대현정밀산업","충주시 공단로 100","착불",37.01,127.94,"done"),
+                            ("선불회사","충주시 공단로 20","선불",36.98,127.92,"done"),
+                            ("미확인회사","충주시 공단로 30","",36.97,127.92,"done"),
+                            ("미완료회사","충주시 공단로 40","착불",36.96,127.92,"pending"),
+                            ("타기사회사","충주시 공단로 50","착불",36.95,127.92,"done")]
+                lines = ["운송장번호,수취인,주소,착불여부"]
+                stops = []
+                for j,(name,addr,cod,lat,lng,status) in enumerate(manifest):
+                    waybill = str(1234567890000+i*10+j)
+                    lines.append(f"{waybill},{name},{addr},{cod}")
+                    stops.append(dict(id=f"stop-{j}",waybill=waybill,recipient=name,address=addr,lat=lat,lng=lng,status=status))
+                csv = ("\n".join(lines)+"\n").encode("utf-8-sig")
+                r = client.post(base+"admin/import",headers=admin,data={"date":day,"file":(io.BytesIO(csv),"manifest.csv")})
+                self.assertEqual(r.status_code,200,r.get_json())
+                with patch("driver.delivery_today",return_value=day):
+                    for headers, owned in ((a,stops[:-1]),(b,stops[-1:])):
+                        r = client.put(base+"driver/work-day",headers=headers,json={"date":day,"revision":0,"day":{"rounds":[{"no":1,"stops":owned}]}})
+                        self.assertEqual(r.status_code,200,r.get_json())
+            def view(headers,day):
+                r = client.get(url,headers=headers,query_string={"date":day})
+                self.assertEqual(r.status_code,200,r.get_json())
+                return r.get_json()
+            data = view(a,"2026-12-26")
+            self.assertEqual(data["companies"],[])
+            rows = data["frequent_companies"]
+            self.assertEqual(len(rows),2)
+            self.assertEqual([r["visit_count"] for r in rows],[4,4])
+            self.assertEqual({r["address"] for r in rows},{"충주시 공단로 10","충주시 공단로 100"})
+            self.assertEqual(len({r["name"] for r in rows}),2)
+            site = next(r for r in rows if r["address"].endswith(" 10"))
+            self.assertIn("대현정밀산업",site["aliases"])
+            self.assertEqual(site["last_visit_date"],"2026-12-10")
+            self.assertEqual(view(a,"2026-12-01")["frequent_companies"][0]["visit_count"],3)
+            self.assertEqual([r["name"] for r in view(b,"2026-12-26")["frequent_companies"]],["타기사회사"])
+            created = client.post(url,headers=b,json={"action":"company","name":"타기사회사"}).get_json()["company_id"]
+            self.assertEqual(view(b,"2026-12-26")["frequent_companies"][0]["company_id"],created)
+            self.assertEqual(view(a,"2026-12-26")["companies"],[])
+
     @patch('driver.delivery_today', return_value='2026-11-27')
     def test_center_device_isolation(self, mock_today):
         import json
