@@ -4,6 +4,9 @@ from __future__ import annotations
 import calendar
 import hashlib
 import io
+import math
+import unicodedata
+from collections import defaultdict
 import json
 import re
 import sqlite3
@@ -33,6 +36,155 @@ def ledger_recent_cutoff(day):
         return "0000-00-00"
     month += 1
     return date_type(year, month, min(current.day, calendar.monthrange(year, month)[1])).isoformat()
+
+
+def frequent_name(value):
+    """Normalize common corporation markers without dropping branch names."""
+    text = unicodedata.normalize("NFKC", str(value or "")).casefold()
+    text = re.sub(r"주식회사|유한회사|\(주\)|\(유\)", "", text)
+    return re.sub(r"[\W_]+", "", text)
+
+
+def frequent_initials(value):
+    # Only full Hangul names of six or more syllables may match by initials.
+    if len(value) < 6 or not all("가" <= char <= "힣" for char in value):
+        return ""
+    letters = "ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ"
+    return "".join(letters[(ord(char) - 0xAC00) // 588] for char in value)
+
+
+def frequent_point(stop):
+    lat, lng = stop.get("lat"), stop.get("lng")
+    if (type(lat) in (int, float) and type(lng) in (int, float)
+            and math.isfinite(lat) and math.isfinite(lng)
+            and abs(lat) <= 90 and abs(lng) <= 180 and (lat or lng)):
+        return (lat, lng)
+    return None
+
+
+def frequent_distance(a, b):
+    if a is None or b is None:
+        return math.inf
+    # Haversine: compare stored delivery points in metres.
+    dlat, dlng = math.radians(b[0]-a[0]), math.radians(b[1]-a[1])
+    h = math.sin(dlat/2)**2 + math.cos(math.radians(a[0]))*math.cos(math.radians(b[0]))*math.sin(dlng/2)**2
+    return 12742000 * math.asin(min(1, math.sqrt(h)))
+
+
+def frequent_companies(db, uid, cutoff, day, companies):
+    """Read-only suggestions from this driver's verified completed COD shipments."""
+    from admin import compact, cod_flag, name_only_source
+
+    groups = []
+    names, initials = defaultdict(set), defaultdict(set)
+    days = db.execute("""SELECT delivery_date, day_json FROM ddsm_driver_days
+        WHERE user_id=? AND delivery_date>? AND delivery_date<=?
+        ORDER BY delivery_date DESC""", (uid, cutoff, day))
+    for row in days:
+        date = row["delivery_date"]
+        data = json.loads(row["day_json"])
+        completed = [s for r in data.get("rounds", []) for s in r.get("stops", [])
+                     if s.get("status") == "done"]
+        if not completed:
+            continue
+        # Source records are center-local; a COD flag must be positively verified.
+        source = defaultdict(list)
+        for record in db.execute("""SELECT waybill,business_name,source_address,cod_amount
+                FROM admin_deliveries WHERE delivery_date=?""", (date,)):
+            master = re.sub(r"[\s-]", "", record["waybill"] or "")
+            if re.fullmatch(r"[0-9]{13}", master):
+                source[master].append(record)
+        seen = set()
+        for stop in completed:
+            master = re.sub(r"[\s-]", "", stop.get("waybill", ""))
+            if not re.fullmatch(r"[0-9]{13}(?:[0-9]{3})?", master):
+                continue
+            master = master[:13]
+            # Avoid guessing when original rows disagree or a manual stop has no source.
+            records = source.get(master, [])
+            if master in seen or len(records) != 1:
+                continue
+            record = records[0]
+            if (cod_flag(record["cod_amount"]) != "착불"
+                    or not compact(stop.get("recipient"))
+                    or compact(stop.get("recipient")) != compact(record["business_name"])):
+                continue
+            name = record["business_name"].strip()
+            key = frequent_name(name)
+            if not key:
+                continue
+            seen.add(master)
+            address = str(stop.get("address") or record["source_address"] or "").strip()
+            if name_only_source(name, address):
+                address = ""
+            address_key = compact(address)
+            point = frequent_point(stop)
+            initial = frequent_initials(key)
+            options = names[key] | (initials[initial] if initial else set())
+            matches = []
+            for index in sorted(options):
+                group = groups[index]
+                same_name = key in group["keys"]
+                same_address = bool(address_key and address_key == group["address_key"])
+                near = frequent_distance(point, group["point"]) <= 25
+                conflicting = bool(address_key and group["address_key"] and not same_address)
+                conflicting |= bool(point is not None and group["point"] is not None and not near)
+                # Never merge similarly named neighbors from initials alone.
+                # Exact names may match without location, but not known different sites.
+                if (same_name and (same_address or near or not conflicting)) or (
+                        initial and (same_address or near)):
+                    matches.append(index)
+            if len(matches) == 1:
+                index = matches[0]
+                group = groups[index]
+                group["keys"].add(key)
+                group["dates"].add(date)
+                group["aliases"].add(name)
+                if not group["address"] and address:
+                    group["address"], group["address_key"] = address, address_key
+                if group["point"] is None and point is not None:
+                    group["point"] = point
+            else:
+                # Multiple possible groups: do not merge them or assign an ambiguous visit.
+                if matches:
+                    continue
+                index = len(groups)
+                group = dict(name=name, keys={key}, aliases={name}, address=address,
+                             address_key=address_key, point=point, dates={date})
+                groups.append(group)
+            names[key].add(index)
+            if initial:
+                initials[initial].add(index)
+
+    by_key = defaultdict(list)
+    for company in companies:
+        by_key[frequent_name(company["name"])].append(company)
+    result = []
+    for group in groups:
+        if len(group["dates"]) < 3:
+            continue
+        # Match a manually registered ledger only if there is a unique name and site.
+        candidates = {c["id"]: c for key in group["keys"] if len(names[key]) == 1
+                      for c in by_key[key]}
+        linked = next(iter(candidates.values())) if len(candidates) == 1 else None
+        name = group["name"]
+        if not linked and len(names[frequent_name(name)]) > 1:
+            # Distinguish branches, even though the existing ledger uses names as identifiers.
+            site = group["address"] or (", ".join(f"{v:.5f}" for v in group["point"]) if group["point"] else "")
+            if not site:
+                continue
+            name = name[:45] + " · " + site[:52]
+            site_names = {alias[:45] + " · " + site[:52] for alias in group["aliases"]}
+            exact = [c for c in companies if c["name"] in site_names]
+            linked = exact[0] if len(exact) == 1 else None
+        elif len(candidates) > 1:
+            # Existing accounting aliases need manual review; never select an arbitrary ledger.
+            linked = next((c for c in candidates.values() if c["name"] == name), None)
+        result.append(dict(name=linked["name"] if linked else name[:100],
+                           company_id=linked["id"] if linked else None,
+                           address=group["address"], aliases=sorted(group["aliases"]),
+                           visit_count=len(group["dates"]), last_visit_date=max(group["dates"])))
+    return sorted(result, key=lambda r: (-r["visit_count"], r["name"], r["address"]))
 
 
 def delivery_today():
@@ -642,9 +794,10 @@ def install_driver(app, connect, authenticated_user):
                         for stop in round_item["stops"]:
                             if stop["status"] == "done" and stop["id"] not in used:
                                 stops.append({k:stop[k] for k in ("id","recipient","waybill","address")})
+                frequent = frequent_companies(db, uid, cutoff, day, companies) if not raw_company and request.args.get("frequent") != "0" else []
                 db.commit()
                 response = jsonify(ok=True, companies=companies, entries=entries, stops=stops,
-                                   record_dates=record_dates, recent_cutoff=cutoff)
+                                   record_dates=record_dates, recent_cutoff=cutoff, frequent_companies=frequent)
                 response.headers["Cache-Control"]="private, no-store"
                 return response
 
