@@ -85,9 +85,9 @@ canvas{width:100%;height:100%;display:block;touch-action:none}
  <div class="logo"><small>FROST FORGE</small><h1>프로스트 포지</h1><b>극지 원정대</b></div>
  <div class="panel"><div class="label">생존 · 채굴 · 기지 방어</div><h2>얼어붙은 전초기지를 지켜라</h2><p>설원을 탐색하고 광석을 채굴하세요. 조립소에서 원정대를 늘리고 방어 포탑을 세워 기지를 공격하는 고철 군단에 맞서세요.</p><button class="play" id="start">원정 시작</button><div class="subline">터치 드래그 · WASD / 방향키 · 자동 사격</div></div>
 </section>
-<section class="screen hidden" id="result"><div class="panel"><div class="label" id="resultLabel"></div><h2 id="resultTitle"></h2><p id="resultText"></p><div class="record"><div><small>보관 광석</small><b id="reward">0</b></div><div><small>생존 병력</small><b id="survivors">0</b></div></div><button class="play" id="next">기지로 복귀</button></div></section>
+<section class="screen hidden" id="result"><div class="panel"><div class="label" id="resultLabel"></div><h2 id="resultTitle"></h2><p id="resultText"></p><div class="record"><div><small>보유 광석</small><b id="reward">0</b></div><div><small>생존 병력</small><b id="survivors">0</b></div></div><button class="play" id="next">기지로 복귀</button></div></section>
 <section class="screen hidden" id="base"><div class="panel"><div class="label">극지 공방</div><h2>다음 원정 준비</h2><p>수집한 광석으로 영구 장비를 강화하세요.</p><div class="record"><div><small>보유 광석</small><b id="bank">0</b></div><div><small>완료 원정</small><b id="cleared">0</b></div></div><div class="basegrid"><button class="upgrade" id="recruit"><span class="uicon">⚙</span><span class="utitle">조립 공장</span><span class="udesc" id="recruitDesc"></span><span class="cost" id="recruitCost"></span></button><button class="upgrade" id="power"><span class="uicon">⚡</span><span class="utitle">에너지 포지</span><span class="udesc" id="powerDesc"></span><span class="cost" id="powerCost"></span></button></div><button class="play" id="deploy">다음 원정</button><div class="subline">영구 강화와 광석은 이 기기에 저장됩니다.</div></div></section>
-<section class="screen hidden pausePanel" id="paused"><div class="panel"><h2 id="pauseTitle">일시정지</h2><button class="play" id="resume">계속하기</button><button class="second" id="quit">기지로 돌아가기</button></div></section>
+<section class="screen hidden pausePanel" id="paused"><div class="panel"><h2 id="pauseTitle">일시정지</h2><button class="play" id="resume">계속하기</button><button class="second" id="quit">원정 저장 · 공방</button></div></section>
 </main>
 <script>
 'use strict';
@@ -100,11 +100,11 @@ try{let s=JSON.parse(localStorage.getItem('frostforge-v1'));if(s&&typeof s==='ob
 // Keep the permanent upgrades and current expedition in a single atomic save.
 function persist(){
  try{
-  const run=(phase==='play'||phase==='paused')?{version:1,stage,wave,mode,timer,spawnLeft,spawnAt,waveTotal,bossPending,ore,kills,clock,boost,cooldown,fireAt,player,camp,allies,enemies,drops,nodes,stations}:null;
+  const run=runOpen?{version:1,stage,wave,mode,timer,spawnLeft,spawnAt,waveTotal,bossPending,ore,kills,clock,boost,cooldown,fireAt,player,camp,allies,enemies,drops,nodes,stations}:null;
   localStorage.setItem('frostforge-v1',JSON.stringify({...save,run}));
  }catch{}
 }
-let W=390,H=800,D=1,S=18,phase='intro',stage=1,ore=0,kills=0,clock=0,visualTime=0,toastTimer=0,cam={x:0,y:0},player,allies=[],enemies=[],shots=[],particles=[],texts=[],drops=[],nodes=[],stations=[],decor=[],snow=[],wave=0,mode='prep',timer=14,spawnLeft=0,spawnAt=0,waveTotal=0,bossPending=false,boost=0,cooldown=0,camp,activeStation=null,mineNode=null,fireAt=0,hudAt=0,shake=0,saveAt=0;
+let W=390,H=800,D=1,S=18,phase='intro',runOpen=false,stage=1,ore=0,kills=0,clock=0,visualTime=0,toastTimer=0,cam={x:0,y:0},player,allies=[],enemies=[],shots=[],particles=[],texts=[],drops=[],nodes=[],stations=[],decor=[],snow=[],wave=0,mode='prep',timer=14,spawnLeft=0,spawnAt=0,waveTotal=0,bossPending=false,boost=0,cooldown=0,camp,activeStation=null,mineNode=null,fireAt=0,hudAt=0,shake=0,saveAt=0;
 let keys=new Set(),pointer=null,joystick={x:0,y:0},last=performance.now();
 function resize(){const r=game.getBoundingClientRect();W=r.width;H=r.height;D=Math.min(devicePixelRatio||1,2);S=clamp(W/15.5,19,36);canvas.width=Math.round(W*D);canvas.height=Math.round(H*D);ctx.setTransform(D,0,0,D,0,0)}
 window.addEventListener('resize',resize);resize();
@@ -286,7 +286,7 @@ function restoreRun(r){
  ore=r.ore;kills=r.kills;clock=r.clock;boost=r.boost;cooldown=r.cooldown;fireAt=r.fireAt;
  player=r.player;camp=r.camp;allies=r.allies;enemies=r.enemies;drops=r.drops;nodes=r.nodes;stations=r.stations;
  cam={x:player.x,y:player.y};shots=[];particles=[];texts=[];activeStation=nearest(stations,player,2.1);mineNode=nearest(nodes.filter(n=>n.left>0),player,1.95);
- phase='paused';show('paused');persist();$('pauseTitle').textContent='진행 중인 원정';$('resume').textContent='웨이브 '+(mode==='prep'?wave+1:wave)+' 이어하기';updateHUD();return true;
+ runOpen=true;phase='paused';show('paused');persist();$('pauseTitle').textContent='진행 중인 원정';$('resume').textContent='웨이브 '+currentWave()+' 이어하기';updateHUD();return true;
 }
 function moveVector(){let x=joystick.x,y=joystick.y;if(keys.has('arrowleft')||keys.has('a'))x--;if(keys.has('arrowright')||keys.has('d'))x++;if(keys.has('arrowup')||keys.has('w'))y--;if(keys.has('arrowdown')||keys.has('s'))y++;let magnitude=Math.min(1,Math.hypot(x,y)),v=norm(x/.94+y/.51,y/.51-x/.94);return {x:v.x*magnitude,y:v.y*magnitude}}
 function avoidCamp(x,y,px,py){
@@ -305,16 +305,18 @@ function spawnEnemy(boss=false,where=null){
  let tank=!boss&&wave>=2&&Math.random()<.22,mult=1+(stage-1)*.22,hp=Math.round((boss?850:tank?105:44)*mult*(1+Math.max(0,wave-1)*.18));
  enemies.push({x:pos.x,y:pos.y,enemy:true,boss,kind:tank?'tank':'scrap',hp,max:hp,seed:Math.random()*100,fire:rand(.4,.9),flash:0,moving:false,aim:{x:1,y:0},speed:boss?1.23:tank?1.48:rand(1.85,2.35)});
 }
+function waveNumber(n){return (stage-1)*WAVES+n}
+function currentWave(){return waveNumber(mode==='prep'?wave+1:wave)}
 function beginWave(){
- wave++;mode='fight';spawnLeft=WAVE_SIZES[wave-1]+Math.min(15,(stage-1)*2);waveTotal=spawnLeft+(wave===WAVES?1:0);bossPending=wave===WAVES;spawnAt=0;timer=0;toast(wave===WAVES?'최종 웨이브 · 대형 파쇄기 접근!':'웨이브 '+wave+' 시작!');persist();
+ wave++;mode='fight';spawnLeft=WAVE_SIZES[wave-1]+Math.min(15,(stage-1)*2);waveTotal=spawnLeft+(wave===WAVES?1:0);bossPending=wave===WAVES;spawnAt=0;timer=0;toast(wave===WAVES?'최종 웨이브 · 대형 파쇄기 접근!':'웨이브 '+waveNumber(wave)+' 시작!');persist();
 }
 function waveTick(dt){
  if(mode==='prep'){timer-=dt;if(timer<=0)beginWave();return}
  if(mode!=='fight')return;
  if(spawnLeft>0){spawnAt-=dt;if(spawnAt<=0){spawnEnemy();spawnLeft--;spawnAt=Math.max(.23,.8-wave*.08)}}
  else if(bossPending){spawnEnemy(true);bossPending=false;toast('빙결 파쇄기 출현!')}
- if(spawnLeft===0&&!bossPending&&!enemies.length){if(wave===WAVES){finish(true);return}
-  mode='prep';timer=10;ore+=12+wave*4;popup('방어 보상 +'+(12+wave*4),player.x,player.y);toast('웨이브 '+wave+' 완료! 다음 웨이브 준비');persist();
+ if(spawnLeft===0&&!bossPending&&!enemies.length){if(wave===WAVES){completeExpedition();return}
+  mode='prep';timer=10;ore+=12+wave*4;popup('방어 보상 +'+(12+wave*4),player.x,player.y);toast('웨이브 '+waveNumber(wave)+' 완료! 다음 웨이브 준비');persist();
  }
 }
 function shoot(u,e,power,enemy=false){
@@ -371,30 +373,65 @@ function tick(dt){
 }
 function updateHUD(){
  $('stage').textContent='원정 '+String(stage).padStart(2,'0');$('ore').textContent=ore;$('bots').textContent=allies.length+1;$('kills').textContent=kills;
- let rem=enemies.length+spawnLeft+(bossPending?1:0);$('wave').textContent=mode==='prep'?'웨이브 '+Math.min(WAVES,wave+1)+' / '+WAVES+' 준비':'웨이브 '+wave+' / '+WAVES;$('remaining').textContent=mode==='prep'?Math.max(0,Math.ceil(timer))+'초':rem+'기';
+ let rem=enemies.length+spawnLeft+(bossPending?1:0);$('wave').textContent=mode==='prep'?'웨이브 '+currentWave()+' 준비':'웨이브 '+currentWave();$('remaining').textContent=mode==='prep'?Math.max(0,Math.ceil(timer))+'초':rem+'기';
  $('progress').style.width=((mode==='prep'?wave:Math.max(0,wave-1)+clamp(1-rem/Math.max(1,waveTotal),0,1))/WAVES*100)+'%';
  let pct=Math.round(camp.hp/camp.max*100);$('campHealth').style.width=pct+'%';$('hp').textContent=pct+'%';
- $('goal').textContent=mode==='prep'?(wave===0?'가까운 광맥에서 채굴 · 시설 강화':'웨이브 '+wave+' 완료 · 다음 공격 준비'):wave===WAVES?'빙결 파쇄기를 격파하세요':'고철 군단으로부터 중앙 기지 방어';
+ $('goal').textContent=mode==='prep'?(wave===0?(stage===1?'가까운 광맥에서 채굴 · 시설 강화':'기존 기지로 다음 원정을 준비하세요'):'웨이브 '+waveNumber(wave)+' 완료 · 다음 공격 준비'):wave===WAVES?'빙결 파쇄기를 격파하세요':'고철 군단으로부터 중앙 기지 방어';
  const a=$('interact'),s=activeStation;if(s){let cost=stationPrice(s),blocked=s.type==='recruit'&&allies.length>=MAX_BOTS||s.type==='repair'&&camp.hp>=camp.max;a.disabled=ore<cost||blocked;a.innerHTML='<span>'+(s.type==='recruit'?'⚙':s.type==='turret'?'✛':'✚')+'</span>'+(blocked?(s.type==='recruit'?'최대 병력':'수리 불필요'):(s.type==='recruit'?'+5 모집':s.type==='turret'?(s.level?'포탑 강화':'포탑 건설'):'기지 수리')+' · ◆'+cost)}
  else {a.disabled=true;a.innerHTML='<span>⚒</span>'+(mineNode?'광석 채굴 중':'시설에 접근')}
  $('boost').disabled=cooldown>0;$('boost').innerHTML='<span>⚡</span>'+(boost>0?'과충전 '+Math.ceil(boost)+'초':cooldown>0?Math.ceil(cooldown)+'초':'과충전');
 }
 function clearInput(){keys.clear();pointer=null;joystick={x:0,y:0};$('joy').style.display='none'}
 function show(which){for(let k of ['intro','result','base','paused'])$(k).classList.toggle('hidden',k!==which);let live=which==='';$('controls').style.display=live?'block':'none';$('pause').style.display=live?'block':'none';$('mission').style.display=live?'block':'none';clearInput()}
-function start(){reset();for(let a of allies){a.hp=30;a.max=30}phase='play';show('');toast('광석 채굴을 시작하세요!');persist()}
-function finish(success){if(phase!=='play')return;phase='result';if(success){save.cleared++;ore+=60+stage*15}const banked=success?ore:Math.max(0,ore-20);save.bank+=banked;persist();$('resultLabel').textContent=success?'원정 성공':'기지 함락';$('resultTitle').textContent=success?'전초기지를 사수했다!':'재정비가 필요합니다';$('resultText').textContent=success?'모든 웨이브를 방어했습니다. 광석으로 다음 원정을 준비하세요.':'초기 지원금 외 남은 광석은 공방에 보관됩니다. 장비를 강화해 다시 도전하세요.';$('reward').textContent='◆ '+banked;$('survivors').textContent=allies.length+1;show('result')}
+function start(){
+ if(runOpen){phase='play';$('pauseTitle').textContent='일시정지';$('resume').textContent='계속하기';show('');updateHUD();persist();return}
+ reset();runOpen=true;phase='play';show('');toast('광석 채굴을 시작하세요!');persist()
+}
+function prepareNextWave(seconds){
+ mode='prep';timer=seconds;spawnLeft=0;spawnAt=0;waveTotal=0;bossPending=false;enemies=[];shots=[];particles=[];texts=[];saveAt=0;
+}
+function completeExpedition(){
+ if(phase!=='play')return;
+ const completed=stage,reward=60+completed*15;save.cleared=completed;stage=completed+1;ore+=reward;wave=0;
+ // The same camp, soldiers, ore, mineral nodes and facility levels remain.
+ prepareNextWave(14);popup('원정 보상 ◆ +'+reward,player.x,player.y);toast('원정 '+completed+' 완료! 웨이브 '+currentWave()+' 준비');
+ updateHUD();persist()
+}
+function finish(success){
+ if(phase!=='play')return;if(success){completeExpedition();return}
+ const failedWave=currentWave();if(mode==='fight')wave=Math.max(0,wave-1);
+ camp.hp=camp.max;prepareNextWave(wave===0?14:10);phase='result';
+ $('resultLabel').textContent='웨이브 '+failedWave+' 방어 실패';$('resultTitle').textContent='기지를 재정비하자';
+ $('resultText').textContent='구축한 시설과 광석, 생존 병력은 그대로 유지됩니다. 기지를 수리한 뒤 같은 웨이브에 다시 도전하세요.';
+ $('reward').textContent='◆ '+ore;$('survivors').textContent=allies.length+1;$('next').textContent='웨이브 '+failedWave+' 재도전';
+ show('result');updateHUD();persist()
+}
 function cost(k){return (k==='recruit'?70:95)+save[k]*(k==='recruit'?55:65)}
-function base(){phase='base';show('base');$('bank').textContent='◆ '+save.bank;$('cleared').textContent=save.cleared;$('recruitDesc').textContent='시작 병력 '+Math.min(MAX_BOTS,8+save.recruit*3)+' → '+Math.min(MAX_BOTS,11+save.recruit*3);$('powerDesc').textContent='공격력 Lv.'+(save.power+1)+' → '+(save.power+2);for(let k of ['recruit','power']){$(k+'Cost').textContent='◆ '+cost(k);$(k).disabled=save.bank<cost(k)||(k==='recruit'&&8+save.recruit*3>=MAX_BOTS)}$('deploy').textContent='원정 '+String(save.cleared+1).padStart(2,'0')+' 시작'}
-function upgrade(k){if(save.bank<cost(k)||(k==='recruit'&&8+save.recruit*3>=MAX_BOTS))return;save.bank-=cost(k);save[k]++;persist();base();toast('시설 강화 완료')}
-$('start').onclick=start;$('next').onclick=base;$('deploy').onclick=start;$('recruit').onclick=()=>upgrade('recruit');$('power').onclick=()=>upgrade('power');$('interact').onclick=interact;$('boost').onclick=activateBoost;
+function funds(){return save.bank+(runOpen?ore:0)}
+function base(){
+ phase='base';show('base');$('bank').textContent='◆ '+funds();$('cleared').textContent=save.cleared;
+ $('recruitDesc').textContent='시작 병력 '+Math.min(MAX_BOTS,8+save.recruit*3)+' → '+Math.min(MAX_BOTS,11+save.recruit*3);
+ $('powerDesc').textContent='공격력 Lv.'+(save.power+1)+' → '+(save.power+2);
+ for(let k of ['recruit','power']){$(k+'Cost').textContent='◆ '+cost(k);$(k).disabled=funds()<cost(k)||(k==='recruit'&&8+save.recruit*3>=MAX_BOTS)}
+ $('deploy').textContent=runOpen?'웨이브 '+currentWave()+' 이어하기':'원정 '+String(save.cleared+1).padStart(2,'0')+' 시작';
+}
+function upgrade(k){
+ const price=cost(k);if(funds()<price||(k==='recruit'&&8+save.recruit*3>=MAX_BOTS))return;
+ const bankUsed=Math.min(save.bank,price);save.bank-=bankUsed;if(runOpen)ore-=price-bankUsed;
+ save[k]++;
+ if(runOpen&&k==='recruit')for(let i=0;i<3&&allies.length<MAX_BOTS;i++)newAlly();
+ if(runOpen&&k==='power'){let nextMax=270+Math.min(300,save.power*12);camp.hp=Math.min(nextMax,camp.hp+nextMax-camp.max);camp.max=nextMax}
+ persist();base();updateHUD();toast('시설 강화 완료')
+}
+$('start').onclick=start;$('next').onclick=start;$('deploy').onclick=start;$('recruit').onclick=()=>upgrade('recruit');$('power').onclick=()=>upgrade('power');$('interact').onclick=interact;$('boost').onclick=activateBoost;
 $('pause').onclick=()=>{if(phase==='play'){phase='paused';show('paused');persist()}};
 $('resume').onclick=()=>{if(phase==='paused'){phase='play';$('pauseTitle').textContent='일시정지';$('resume').textContent='계속하기';show('');persist()}};
-$('quit').onclick=()=>{if(phase==='paused'){save.bank+=Math.max(0,ore-20);phase='base';persist();base()}};
+$('quit').onclick=()=>{if(phase==='paused'){phase='base';persist();base()}};
 canvas.addEventListener('pointerdown',e=>{if(phase!=='play'||pointer!==null)return;e.preventDefault();canvas.setPointerCapture(e.pointerId);let r=game.getBoundingClientRect();pointer={id:e.pointerId,x:e.clientX,y:e.clientY};$('joy').style.left=(e.clientX-r.left)+'px';$('joy').style.top=(e.clientY-r.top)+'px';$('joy').style.display='block';$('stick').style.transform='translate(-50%,-50%)'});
 canvas.addEventListener('pointermove',e=>{if(!pointer||pointer.id!==e.pointerId||phase!=='play')return;let dx=e.clientX-pointer.x,dy=e.clientY-pointer.y,v=norm(dx,dy),m=Math.min(1,Math.hypot(dx,dy)/43);joystick={x:v.x*m,y:v.y*m};$('stick').style.transform='translate(calc(-50% + '+(joystick.x*36)+'px),calc(-50% + '+(joystick.y*36)+'px))'});
 for(let ev of ['pointerup','pointercancel','lostpointercapture'])canvas.addEventListener(ev,e=>{if(pointer?.id===e.pointerId){pointer=null;joystick={x:0,y:0};$('joy').style.display='none'}});
 document.addEventListener('keydown',e=>{let k=e.key.toLowerCase();if(phase==='intro'&&e.code==='Space'){e.preventDefault();start();return}if(phase!=='play')return;if(['arrowleft','arrowright','arrowup','arrowdown','w','a','s','d'].includes(k)){keys.add(k);e.preventDefault()}if(k==='e'&&!e.repeat){interact();e.preventDefault()}if(e.code==='Space'&&!e.repeat){activateBoost();e.preventDefault()}if(k==='escape')$('pause').click()});
-document.addEventListener('keyup',e=>keys.delete(e.key.toLowerCase()));window.addEventListener('blur',clearInput);document.addEventListener('visibilitychange',()=>{if(document.hidden&&phase==='play')$('pause').click()});window.addEventListener('pagehide',()=>{if(phase==='play'||phase==='paused')persist()});
+document.addEventListener('keyup',e=>keys.delete(e.key.toLowerCase()));window.addEventListener('blur',clearInput);document.addEventListener('visibilitychange',()=>{if(document.hidden&&phase==='play')$('pause').click()});window.addEventListener('pagehide',()=>{if(runOpen)persist()});
 function frame(now){let dt=clamp((now-last)/1000,0,.05);last=now;tick(dt);render();requestAnimationFrame(frame)}
 reset(true);if(!restoreRun(savedRun)&&(save.cleared||save.bank||save.recruit||save.power))base();requestAnimationFrame(frame);
 </script>
